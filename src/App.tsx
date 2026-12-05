@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { ChatPanel } from './components/ChatPanel.tsx'
+import { Soundboard } from './components/Soundboard.tsx'
 import { useAuth } from './hooks/useAuth.ts'
 
 function App() {
@@ -40,15 +41,16 @@ function App() {
           <span className="notice-icon" aria-hidden="true">✦</span>
           <div>
             <strong>You're through the door.</strong>
-            <p>Persistent chat is live. Voice/video and the soundboard are next.</p>
+            <p>Persistent chat and the shared soundboard are live. Voice/video is next.</p>
           </div>
         </div>
         {signOutError && <p className="action-error" role="alert">{signOutError}</p>}
       </section>
 
       <ChatPanel />
+      <Soundboard />
 
-      <section className="feature-grid" aria-label="Planned features">
+      <section className="feature-grid" aria-label="Philosophy Night features">
         <article className="feature-card">
           <span className="feature-icon" aria-hidden="true">◉</span>
           <div className="feature-label">THE CALL</div>
@@ -64,8 +66,8 @@ function App() {
         <article className="feature-card">
           <span className="feature-icon" aria-hidden="true">♫</span>
           <div className="feature-label">THE BOARD</div>
-          <h2>Perfectly timed nonsense.</h2>
-          <p>A shared soundboard, ready for important interruptions.</p>
+          <h2>Sound bites, on demand.</h2>
+          <p>Shared clips for perfectly timed interruptions.</p>
         </article>
       </section>
 

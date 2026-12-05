@@ -33,6 +33,14 @@ contain the same six exact, verified sign-in emails. Any remaining
 `REPLACE_WITH_MEMBER_*_EMAIL` entries must be replaced. The rules fail closed
 for emails that are not on the allowlist.
 `firebase.json` points the Firebase CLI at these rules files.
+The soundboard playback feature also requires publishing the
+`/soundboardPlayback/{eventId}` match from `firestore.rules`. Playback event
+documents are readable by allowlisted members, can only be created by a
+member for an existing sound, and can only be deleted by their creator.
+The browser checks sound duration before upload; Firebase Rules can enforce the
+declared duration metadata but cannot inspect the audio itself. Playback is
+broadcast through Firestore and may be delayed by network/browser autoplay
+policies; a listener may need to click a sound once to enable playback.
 
 These rules authorize data access and uploads; they do not prevent an
 unallowlisted person from creating or authenticating a Firebase Auth account.

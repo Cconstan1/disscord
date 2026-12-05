@@ -158,6 +158,39 @@ service cloud.firestore {
       allow delete: if isAllowlistedMember();
     }
 
+    match /soundboardPlayback/{eventId} {
+      allow get, list: if isAllowlistedMember();
+
+      allow create: if isAllowlistedMember()
+        && request.resource.data.keys().hasAll([
+          'soundId',
+          'createdBy',
+          'clientId',
+          'createdAt'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'soundId',
+          'createdBy',
+          'clientId',
+          'createdAt'
+        ])
+        && request.resource.data.soundId is string
+        && request.resource.data.soundId.size() > 0
+        && request.resource.data.soundId.size() <= 128
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.clientId is string
+        && request.resource.data.clientId.size() > 0
+        && request.resource.data.clientId.size() <= 64
+        && request.resource.data.createdAt == request.time
+        && exists(
+          /databases/$(database)/documents/soundboard/$(request.resource.data.soundId)
+        );
+
+      allow update: if false;
+      allow delete: if isAllowlistedMember()
+        && resource.data.createdBy == request.auth.uid;
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }
