@@ -1,0 +1,160 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAllowlistedMember() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email in [
+          'cconstan1@gmail.com',
+          'treatmet@gmail.com',
+          'themattcalf@gmail.com',
+          'REPLACE_WITH_MEMBER_4_EMAIL',
+          'REPLACE_WITH_MEMBER_5_EMAIL',
+          'REPLACE_WITH_MEMBER_6_EMAIL'
+        ];
+    }
+
+    match /config/room {
+      allow get: if isAllowlistedMember();
+      allow list, create, update, delete: if false;
+    }
+
+    match /config/dailyTokens/{uid} {
+      allow get: if isAllowlistedMember() && request.auth.uid == uid;
+      allow list, create, update, delete: if false;
+    }
+
+    match /messages/{messageId} {
+      allow get, list: if isAllowlistedMember();
+
+      allow create: if isAllowlistedMember()
+        && request.resource.data.keys().hasAll([
+          'authorUid',
+          'authorName',
+          'text',
+          'createdAt'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'authorUid',
+          'authorName',
+          'text',
+          'createdAt',
+          'attachmentPath',
+          'attachmentBytes',
+          'linkPreview'
+        ])
+        && request.resource.data.authorUid == request.auth.uid
+        && request.resource.data.authorName is string
+        && request.resource.data.authorName.size() <= 80
+        && request.resource.data.text is string
+        && request.resource.data.text.size() <= 4000
+        && request.resource.data.createdAt == request.time
+        && (
+          !request.resource.data.keys().hasAny(['attachmentPath'])
+          || (
+            request.resource.data.attachmentPath is string
+            && request.resource.data.attachmentPath.size() <= 512
+            && request.resource.data.keys().hasAll(['attachmentBytes'])
+            && request.resource.data.attachmentBytes is int
+            && request.resource.data.attachmentBytes >= 0
+            && request.resource.data.attachmentBytes <= 2097152
+          )
+        )
+        && (
+          !request.resource.data.keys().hasAny(['attachmentBytes'])
+          || request.resource.data.keys().hasAny(['attachmentPath'])
+        )
+        && (
+          !request.resource.data.keys().hasAny(['linkPreview'])
+          || (
+            request.resource.data.linkPreview is map
+            && request.resource.data.linkPreview.keys().hasOnly([
+              'url',
+              'title',
+              'description',
+              'image'
+            ])
+            && (
+              !request.resource.data.linkPreview.keys().hasAny(['url'])
+              || (
+                request.resource.data.linkPreview.url is string
+                && request.resource.data.linkPreview.url.size() <= 2048
+              )
+            )
+            && (
+              !request.resource.data.linkPreview.keys().hasAny(['title'])
+              || (
+                request.resource.data.linkPreview.title is string
+                && request.resource.data.linkPreview.title.size() <= 300
+              )
+            )
+            && (
+              !request.resource.data.linkPreview.keys().hasAny(['description'])
+              || (
+                request.resource.data.linkPreview.description is string
+                && request.resource.data.linkPreview.description.size() <= 1000
+              )
+            )
+            && (
+              !request.resource.data.linkPreview.keys().hasAny(['image'])
+              || (
+                request.resource.data.linkPreview.image is string
+                && request.resource.data.linkPreview.image.size() <= 2048
+              )
+            )
+          )
+        );
+
+      allow update: if false;
+      allow delete: if isAllowlistedMember()
+        && resource.data.authorUid == request.auth.uid;
+    }
+
+    match /soundboard/{soundId} {
+      allow get, list: if isAllowlistedMember();
+
+      allow create: if isAllowlistedMember()
+        && request.resource.data.keys().hasAll([
+          'createdBy',
+          'name',
+          'emoji',
+          'fileName',
+          'bytes',
+          'durationMs',
+          'createdAt'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'createdBy',
+          'name',
+          'emoji',
+          'fileName',
+          'bytes',
+          'durationMs',
+          'createdAt'
+        ])
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 60
+        && request.resource.data.emoji is string
+        && request.resource.data.emoji.size() <= 16
+        && request.resource.data.fileName is string
+        && request.resource.data.fileName.size() <= 120
+        && request.resource.data.bytes is int
+        && request.resource.data.bytes > 0
+        && request.resource.data.bytes <= 524288
+        && request.resource.data.durationMs is int
+        && request.resource.data.durationMs > 0
+        && request.resource.data.durationMs <= 5000
+        && request.resource.data.createdAt == request.time;
+
+      allow update: if false;
+      allow delete: if isAllowlistedMember();
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

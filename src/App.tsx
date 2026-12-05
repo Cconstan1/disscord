@@ -1,0 +1,54 @@
+function App() {
+  return (
+    <main className="page-shell">
+      <header className="topbar">
+        <a className="brand" href="#home" aria-label="Disscord home">
+          <span className="brand-mark" aria-hidden="true">d</span>
+          <span>disscord</span>
+        </a>
+        <span className="topbar-note">A LITTLE ROOM FOR BIG IDEAS</span>
+      </header>
+
+      <section className="welcome" id="home">
+        <div className="eyebrow"><span className="status-dot" /> PHILOSOPHY NIGHT</div>
+        <h1>Good ideas.<br /><span>Questionable sound effects.</span></h1>
+        <p className="tagline">Talks cheap. Soundbites aren't.</p>
+        <div className="setup-notice" role="status">
+          <span className="notice-icon" aria-hidden="true">✦</span>
+          <div>
+            <strong>The room is getting ready.</strong>
+            <p>Sign-in, calls, chat, and the soundboard will arrive in the next build phases.</p>
+          </div>
+        </div>
+      </section>
+
+      <section className="feature-grid" aria-label="Planned features">
+        <article className="feature-card">
+          <span className="feature-icon" aria-hidden="true">◉</span>
+          <div className="feature-label">THE CALL</div>
+          <h2>Six seats, one stage.</h2>
+          <p>Video, voice, and screen sharing for the whole group.</p>
+        </article>
+        <article className="feature-card">
+          <span className="feature-icon" aria-hidden="true">▤</span>
+          <div className="feature-label">THE THREAD</div>
+          <h2>Keep the good bits.</h2>
+          <p>Persistent chat for links, images, and the occasional meme.</p>
+        </article>
+        <article className="feature-card">
+          <span className="feature-icon" aria-hidden="true">♫</span>
+          <div className="feature-label">THE BOARD</div>
+          <h2>Perfectly timed nonsense.</h2>
+          <p>A shared soundboard, ready for important interruptions.</p>
+        </article>
+      </section>
+
+      <footer className="footer">
+        <span>MADE FOR PHILOSOPHY NIGHT</span>
+        <span>NOT A PLACE FOR FINAL ANSWERS</span>
+      </footer>
+    </main>
+  )
+}
+
+export default App

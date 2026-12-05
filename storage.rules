@@ -1,0 +1,51 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isAllowlistedMember() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email in [
+          'cconstan1@gmail.com',
+          'treatmet@gmail.com',
+          'themattcalf@gmail.com',
+          'REPLACE_WITH_MEMBER_4_EMAIL',
+          'REPLACE_WITH_MEMBER_5_EMAIL',
+          'REPLACE_WITH_MEMBER_6_EMAIL'
+        ];
+    }
+
+    match /chat/{uid}/{fileName} {
+      allow read: if isAllowlistedMember();
+
+      allow create: if isAllowlistedMember()
+        && request.auth.uid == uid
+        && request.resource.size <= 2 * 1024 * 1024
+        && request.resource.contentType.matches(
+          'image/(jpeg|png|webp|gif)'
+        );
+
+      allow update: if false;
+      allow delete: if isAllowlistedMember()
+        && request.auth.uid == uid;
+    }
+
+    match /soundboard/{uid}/{fileName} {
+      allow read: if isAllowlistedMember();
+
+      allow create: if isAllowlistedMember()
+        && request.auth.uid == uid
+        && request.resource.size <= 512 * 1024
+        && request.resource.contentType.matches(
+          'audio/(mpeg|ogg|webm|mp4|wav|x-wav|aac)'
+        );
+
+      allow update: if false;
+      allow delete: if isAllowlistedMember();
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
