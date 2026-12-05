@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { ChatPanel } from './components/ChatPanel.tsx'
 import { useAuth } from './hooks/useAuth.ts'
 
 function App() {
@@ -39,11 +40,13 @@ function App() {
           <span className="notice-icon" aria-hidden="true">✦</span>
           <div>
             <strong>You're through the door.</strong>
-            <p>The call, persistent chat, and soundboard are the next build phases.</p>
+            <p>Persistent chat is live. Voice/video and the soundboard are next.</p>
           </div>
         </div>
         {signOutError && <p className="action-error" role="alert">{signOutError}</p>}
       </section>
+
+      <ChatPanel />
 
       <section className="feature-grid" aria-label="Planned features">
         <article className="feature-card">

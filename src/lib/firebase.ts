@@ -1,6 +1,7 @@
 import { getApp, getApps, initializeApp, type FirebaseApp, type FirebaseOptions } from 'firebase/app'
 import { getAuth, type Auth } from 'firebase/auth'
 import { getFirestore, type Firestore } from 'firebase/firestore'
+import { getStorage, type FirebaseStorage } from 'firebase/storage'
 
 const requiredValues = [
   ['VITE_FIREBASE_API_KEY', import.meta.env.VITE_FIREBASE_API_KEY],
@@ -37,3 +38,4 @@ export const app: FirebaseApp | null = firebaseConfigError
 
 export const auth: Auth | null = app ? getAuth(app) : null
 export const db: Firestore | null = app ? getFirestore(app) : null
+export const storage: FirebaseStorage | null = app ? getStorage(app) : null
