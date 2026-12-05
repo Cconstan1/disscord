@@ -1,4 +1,21 @@
+import { useState } from 'react'
+import { useAuth } from './hooks/useAuth.ts'
+
 function App() {
+  const { user, signOut } = useAuth()
+  const [signOutError, setSignOutError] = useState<string | null>(null)
+
+  async function handleSignOut() {
+    setSignOutError(null)
+    try {
+      await signOut()
+    } catch (error) {
+      setSignOutError(
+        error instanceof Error ? error.message : 'Could not sign out.',
+      )
+    }
+  }
+
   return (
     <main className="page-shell">
       <header className="topbar">
@@ -6,7 +23,12 @@ function App() {
           <span className="brand-mark" aria-hidden="true">d</span>
           <span>disscord</span>
         </a>
-        <span className="topbar-note">A LITTLE ROOM FOR BIG IDEAS</span>
+        <div className="account-controls">
+          <span className="account-email">{user?.email}</span>
+          <button className="sign-out-button" onClick={handleSignOut} type="button">
+            Sign out
+          </button>
+        </div>
       </header>
 
       <section className="welcome" id="home">
@@ -16,10 +38,11 @@ function App() {
         <div className="setup-notice" role="status">
           <span className="notice-icon" aria-hidden="true">✦</span>
           <div>
-            <strong>The room is getting ready.</strong>
-            <p>Sign-in, calls, chat, and the soundboard will arrive in the next build phases.</p>
+            <strong>You're through the door.</strong>
+            <p>The call, persistent chat, and soundboard are the next build phases.</p>
           </div>
         </div>
+        {signOutError && <p className="action-error" role="alert">{signOutError}</p>}
       </section>
 
       <section className="feature-grid" aria-label="Planned features">

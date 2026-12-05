@@ -20,6 +20,11 @@ service cloud.firestore {
       allow list, create, update, delete: if false;
     }
 
+    match /config/access {
+      allow get: if isAllowlistedMember();
+      allow list, create, update, delete: if false;
+    }
+
     match /config/dailyTokens/{uid} {
       allow get: if isAllowlistedMember() && request.auth.uid == uid;
       allow list, create, update, delete: if false;

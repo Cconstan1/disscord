@@ -87,6 +87,36 @@ a {
   color: #706e7b;
 }
 
+.account-controls {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.account-email {
+  max-width: 260px;
+  overflow: hidden;
+  color: #aaa5b7;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sign-out-button {
+  padding: 7px 11px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: #d7d2df;
+  background: var(--surface);
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.sign-out-button:hover {
+  border-color: #5a4a6b;
+  background: var(--surface-raised);
+}
+
 .welcome {
   width: min(680px, 100%);
   margin: 112px auto 80px;
@@ -159,6 +189,72 @@ h1 span {
   line-height: 1.6;
 }
 
+.action-error {
+  margin-top: 12px;
+  color: #ff9a9a;
+  font-size: 12px;
+}
+
+.gate-screen {
+  min-height: 100vh;
+  padding: 24px;
+  display: grid;
+  place-items: center;
+}
+
+.gate-card {
+  width: min(420px, 100%);
+  padding: 30px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.28);
+}
+
+.gate-card h1 {
+  margin: 0 0 12px;
+  font-size: 28px;
+  letter-spacing: -1px;
+}
+
+.gate-card p {
+  margin: 0 0 20px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.gate-card .gate-error {
+  margin: 12px 0 0;
+  color: #ff9a9a;
+  font-size: 12px;
+}
+
+.gate-button {
+  width: 100%;
+  min-height: 42px;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 9px;
+  color: #21172d;
+  background: var(--purple);
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.gate-button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+.gate-button.secondary {
+  margin-top: 12px;
+  border: 1px solid var(--border);
+  color: #d7d2df;
+  background: var(--surface-raised);
+}
+
 .feature-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -212,6 +308,15 @@ h1 span {
   .topbar-note {
     font-size: 8px;
     letter-spacing: 0.8px;
+  }
+
+  .account-controls {
+    gap: 8px;
+  }
+
+  .account-email {
+    max-width: 145px;
+    font-size: 10px;
   }
 
   .welcome {
