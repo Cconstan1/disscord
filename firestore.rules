@@ -9,7 +9,7 @@ service cloud.firestore {
           'cconstan1@gmail.com',
           'treatmet@gmail.com',
           'themattcalf@gmail.com',
-          'REPLACE_WITH_MEMBER_4_EMAIL',
+          'chrisconstan1@gmail.com',
           'REPLACE_WITH_MEMBER_5_EMAIL',
           'REPLACE_WITH_MEMBER_6_EMAIL'
         ];
@@ -154,7 +154,44 @@ service cloud.firestore {
         && request.resource.data.durationMs <= 5000
         && request.resource.data.createdAt == request.time;
 
-      allow update: if false;
+      allow update: if isAllowlistedMember()
+        && request.resource.data.keys().hasAll([
+          'createdBy',
+          'name',
+          'emoji',
+          'fileName',
+          'bytes',
+          'durationMs',
+          'createdAt',
+          'updatedAt'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'createdBy',
+          'name',
+          'emoji',
+          'fileName',
+          'bytes',
+          'durationMs',
+          'createdAt',
+          'updatedAt'
+        ])
+        && request.resource.data.createdBy == resource.data.createdBy
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.fileName == resource.data.fileName
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 60
+        && request.resource.data.emoji is string
+        && request.resource.data.emoji.size() <= 16
+        && request.resource.data.fileName is string
+        && request.resource.data.fileName.size() <= 120
+        && request.resource.data.bytes is int
+        && request.resource.data.bytes > 0
+        && request.resource.data.bytes <= 524288
+        && request.resource.data.durationMs is int
+        && request.resource.data.durationMs > 0
+        && request.resource.data.durationMs <= 5000
+        && request.resource.data.updatedAt == request.time;
       allow delete: if isAllowlistedMember();
     }
 

@@ -9,7 +9,7 @@ service firebase.storage {
           'cconstan1@gmail.com',
           'treatmet@gmail.com',
           'themattcalf@gmail.com',
-          'REPLACE_WITH_MEMBER_4_EMAIL',
+          'chrisconstan1@gmail.com',
           'REPLACE_WITH_MEMBER_5_EMAIL',
           'REPLACE_WITH_MEMBER_6_EMAIL'
         ];
@@ -40,7 +40,12 @@ service firebase.storage {
           'audio/(mpeg|ogg|webm|mp4|wav|x-wav|aac)'
         );
 
-      allow update: if false;
+      allow update: if isAllowlistedMember()
+        && request.resource.size > 0
+        && request.resource.size <= 512 * 1024
+        && request.resource.contentType.matches(
+          'audio/(mpeg|ogg|webm|mp4|wav|x-wav|aac)'
+        );
       allow delete: if isAllowlistedMember();
     }
 

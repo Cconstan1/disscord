@@ -11,6 +11,7 @@ import {
   query,
   serverTimestamp,
   Timestamp,
+  updateDoc,
   type Unsubscribe,
 } from 'firebase/firestore'
 import {
@@ -45,6 +46,7 @@ export type SoundClip = {
   bytes: number
   durationMs: number
   createdAt: Timestamp | null
+  updatedAt?: Timestamp | null
 }
 
 export type SoundPlaybackEvent = {
@@ -214,6 +216,55 @@ export async function deleteSoundClip(clip: SoundClip): Promise<void> {
   await deleteDoc(doc(db, 'soundboard', clip.id))
 }
 
+export async function editSoundClip(
+  clip: SoundClip,
+  name: string,
+  emoji: string,
+  replacement?: { file: File; durationMs: number },
+  onUploadProgress?: (percent: number) => void,
+): Promise<void> {
+  if (!db) {
+    throw new Error('Firebase Firestore is not configured.')
+  }
+  if (!storage) {
+    throw new Error('Firebase Storage is not configured.')
+  }
+
+  const normalizedName = name.trim()
+  if (!normalizedName || normalizedName.length > MAX_SOUND_NAME_LENGTH) {
+    throw new Error(`Choose a name between 1 and ${MAX_SOUND_NAME_LENGTH} characters.`)
+  }
+  if (emoji.length > MAX_SOUND_EMOJI_LENGTH) {
+    throw new Error(`Emoji must be ${MAX_SOUND_EMOJI_LENGTH} characters or fewer.`)
+  }
+  if (replacement) {
+    validateSoundFile(replacement.file, replacement.durationMs)
+    await uploadAudio(
+      replacement.file,
+      `soundboard/${clip.createdBy}/${clip.fileName}`,
+      onUploadProgress,
+    )
+  }
+
+  try {
+    await updateDoc(doc(db, 'soundboard', clip.id), {
+      name: normalizedName,
+      emoji,
+      bytes: replacement?.file.size ?? clip.bytes,
+      durationMs: replacement?.durationMs ?? clip.durationMs,
+      updatedAt: serverTimestamp(),
+    })
+  } catch (writeError) {
+    if (replacement) {
+      throw new AggregateError(
+        [writeError],
+        'The audio file was replaced, but the soundboard metadata could not be updated. Retry saving the edit.',
+      )
+    }
+    throw writeError
+  }
+}
+
 export async function publishSoundPlayback(
   user: User,
   soundId: string,
@@ -295,6 +346,11 @@ function parseSoundClip(id: string, data: Record<string, unknown>): SoundClip {
     || typeof data.durationMs !== 'number'
     || !Number.isInteger(data.durationMs)
     || (data.createdAt !== null && !(data.createdAt instanceof Timestamp))
+    || (
+      data.updatedAt !== undefined
+      && data.updatedAt !== null
+      && !(data.updatedAt instanceof Timestamp)
+    )
   ) {
     throw new Error(`Soundboard clip ${id} is missing required fields.`)
   }
@@ -308,6 +364,9 @@ function parseSoundClip(id: string, data: Record<string, unknown>): SoundClip {
     bytes: data.bytes,
     durationMs: data.durationMs,
     createdAt: data.createdAt,
+    ...(data.updatedAt === null || data.updatedAt instanceof Timestamp
+      ? { updatedAt: data.updatedAt }
+      : {}),
   }
 }
 

@@ -1,0 +1,113 @@
+.emoji-selector {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  color: #aaa5b7;
+  font-size: 10px;
+}
+
+.emoji-selector-controls {
+  display: flex;
+  gap: 5px;
+}
+
+.emoji-selector-controls input {
+  width: 42px;
+  min-width: 42px;
+  flex: 0 0 42px;
+  height: 35px;
+  padding: 0 3px;
+  border: 1px solid #393842;
+  border-radius: 7px;
+  outline: none;
+  color: #eeeaf5;
+  background: #19191f;
+  font: inherit;
+  font-size: 19px;
+  text-align: center;
+}
+
+.emoji-selector-controls input:focus {
+  border-color: #79618f;
+}
+
+.emoji-selector-trigger {
+  flex-shrink: 0;
+  height: 35px;
+  padding: 0 10px;
+  border: 1px solid var(--purple);
+  border-radius: 7px;
+  color: #21172d;
+  background: var(--purple);
+  cursor: pointer;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.emoji-selector-trigger:hover:not(:disabled) {
+  border-color: #d4b8ff;
+  background: #d4b8ff;
+}
+
+.emoji-selector-trigger:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.emoji-picker-backdrop {
+  position: fixed;
+  z-index: 10000;
+  inset: 0;
+  padding: 16px;
+  display: grid;
+  place-items: center;
+  background: rgba(8, 8, 12, 0.78);
+  backdrop-filter: blur(4px);
+}
+
+.emoji-picker-dialog {
+  width: min(420px, 100%);
+  max-height: calc(100dvh - 32px);
+  display: flex;
+  flex-direction: column;
+  padding: 12px;
+  overflow: hidden;
+  border: 1px solid #494450;
+  border-radius: 13px;
+  background: #1d1c23;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.55);
+}
+
+.emoji-picker-heading {
+  min-height: 34px;
+  margin-bottom: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: #eeeaf5;
+  font-size: 12px;
+}
+
+.emoji-picker-heading strong {
+  font-size: 12px;
+}
+
+.emoji-picker-heading button {
+  padding: 5px 8px;
+  border: 1px solid #494450;
+  border-radius: 6px;
+  color: #c8c3d0;
+  background: #25232c;
+  cursor: pointer;
+  font-size: 10px;
+}
+
+.emoji-picker-loading {
+  min-height: 260px;
+  margin: 0;
+  display: grid;
+  place-items: center;
+  color: #aaa5b7;
+  font-size: 12px;
+}

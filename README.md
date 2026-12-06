@@ -37,6 +37,9 @@ The soundboard playback feature also requires publishing the
 `/soundboardPlayback/{eventId}` match from `firestore.rules`. Playback event
 documents are readable by allowlisted members, can only be created by a
 member for an existing sound, and can only be deleted by their creator.
+Any allowlisted member can edit a clip's name, emoji, or audio. Creator,
+creation time, and storage filename remain fixed; audio replacement overwrites
+the existing file and requires publishing the updated `storage.rules` too.
 The browser checks sound duration before upload; Firebase Rules can enforce the
 declared duration metadata but cannot inspect the audio itself. Playback is
 broadcast through Firestore and may be delayed by network/browser autoplay

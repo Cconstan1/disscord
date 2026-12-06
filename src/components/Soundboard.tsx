@@ -9,8 +9,6 @@ import { getDownloadURL, ref } from 'firebase/storage'
 import {
   deleteSoundClip,
   deleteSoundPlaybackEvent,
-  MAX_SOUND_DURATION_MS,
-  MAX_SOUND_EMOJI_LENGTH,
   MAX_SOUND_NAME_LENGTH,
   publishSoundPlayback,
   subscribeToPlaybackEvents,
@@ -19,8 +17,11 @@ import {
   validateSoundFile,
   type SoundClip,
 } from '../lib/soundboard.ts'
+import { readSoundDuration } from '../lib/audio.ts'
 import { db, storage } from '../lib/firebase.ts'
 import { useAuth } from '../hooks/useAuth.ts'
+import { EmojiSelector } from './EmojiSelector.tsx'
+import { SoundClipEditor } from './SoundClipEditor.tsx'
 import './Soundboard.css'
 
 const PLAYBACK_EVENT_LIFETIME_MS = 30_000
@@ -46,9 +47,11 @@ export function Soundboard() {
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [playingId, setPlayingId] = useState<string | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const [editingClip, setEditingClip] = useState<SoundClip | null>(null)
   const [clientId] = useState(() => crypto.randomUUID())
   const fileInputRef = useRef<HTMLInputElement>(null)
   const clipsRef = useRef<SoundClip[]>([])
+  const clipAudioVersionsRef = useRef(new Map<string, number | string>())
   const clipUrlCacheRef = useRef(new Map<string, Promise<string>>())
   const resolvedClipUrlsRef = useRef(new Map<string, string>())
   const activeAudioRef = useRef<HTMLAudioElement | null>(null)
@@ -156,13 +159,21 @@ export function Soundboard() {
 
   useEffect(() => {
     for (const clip of clips) {
-      if (clipUrlCacheRef.current.has(clip.id)) {
+      const audioVersion = clip.updatedAt?.toMillis()
+        ?? `${clip.fileName}:${clip.bytes}:${clip.durationMs}`
+      if (
+        clipAudioVersionsRef.current.get(clip.id) === audioVersion
+        && clipUrlCacheRef.current.has(clip.id)
+      ) {
         continue
       }
       if (!storage) {
         continue
       }
 
+      clipAudioVersionsRef.current.set(clip.id, audioVersion)
+      clipUrlCacheRef.current.delete(clip.id)
+      resolvedClipUrlsRef.current.delete(clip.id)
       const clipUrlPromise = getDownloadURL(
         ref(storage, `soundboard/${clip.createdBy}/${clip.fileName}`),
       )
@@ -228,7 +239,7 @@ export function Soundboard() {
     setValidatingFile(true)
     try {
       validateSoundFile(file, 1)
-      const fileDurationMs = await readAudioDuration(file)
+      const fileDurationMs = await readSoundDuration(file)
       validateSoundFile(file, fileDurationMs)
       if (validationId === fileValidationIdRef.current) {
         setSelectedFile(file)
@@ -285,6 +296,10 @@ export function Soundboard() {
 
     try {
       await deleteSoundClip(clip)
+      if (editingClip?.id === clip.id) {
+        setEditingClip(null)
+      }
+      clipAudioVersionsRef.current.delete(clip.id)
       clipUrlCacheRef.current.delete(clip.id)
       resolvedClipUrlsRef.current.delete(clip.id)
       setClipUrls((current) => {
@@ -296,6 +311,16 @@ export function Soundboard() {
       setErrorMessage(errorMessageFrom(error, 'Could not delete this sound.'))
     } finally {
       setDeletingId(null)
+    }
+  }
+
+  function handleEditSaved(clip: SoundClip, audioReplaced: boolean) {
+    setEditingClip(null)
+    if (audioReplaced && activeClipIdRef.current === clip.id) {
+      activeAudioRef.current?.pause()
+      activeAudioRef.current = null
+      activeClipIdRef.current = null
+      setPlayingId(null)
     }
   }
 
@@ -342,43 +367,43 @@ export function Soundboard() {
                     : clipUrls[clip.id] ? 'Play' : 'Loading audio…'}
                 </span>
               </button>
-              <button
-                aria-label={`Delete ${clip.name} from the soundboard`}
-                className="soundboard-delete"
-                disabled={deletingId !== null}
-                onClick={() => void handleDelete(clip)}
-                type="button"
-              >
-                {deletingId === clip.id ? 'Removing…' : 'Remove'}
-              </button>
+              <div className="soundboard-card-actions">
+                <button
+                  className="soundboard-edit"
+                  disabled={deletingId !== null}
+                  onClick={() => setEditingClip(clip)}
+                  type="button"
+                >
+                  Edit
+                </button>
+                <button
+                  aria-label={`Delete ${clip.name} from the soundboard`}
+                  className="soundboard-delete"
+                  disabled={deletingId !== null}
+                  onClick={() => void handleDelete(clip)}
+                  type="button"
+                >
+                  {deletingId === clip.id ? 'Removing…' : 'Remove'}
+                </button>
+              </div>
             </article>
           ))}
         </div>
+
+        {editingClip && (
+          <SoundClipEditor
+            clip={editingClip}
+            onCancel={() => setEditingClip(null)}
+            onSaved={(audioReplaced) => handleEditSaved(editingClip, audioReplaced)}
+          />
+        )}
 
         <form className="soundboard-uploader" onSubmit={(event) => void handleUpload(event)}>
           <div className="soundboard-form-heading">
             <h3>Add a sound bite</h3>
             <span>Up to 5 seconds · 512 KiB max</span>
           </div>
-          <div className="soundboard-fields">
-            <label>
-              <span>Name</span>
-              <input
-                maxLength={MAX_SOUND_NAME_LENGTH}
-                onChange={(event) => setName(event.currentTarget.value)}
-                placeholder="e.g. Dramatic pause"
-                required
-                value={name}
-              />
-            </label>
-            <label className="soundboard-emoji-field">
-              <span>Emoji</span>
-              <input
-                maxLength={MAX_SOUND_EMOJI_LENGTH}
-                onChange={(event) => setEmoji(event.currentTarget.value)}
-                value={emoji}
-              />
-            </label>
+          <div className="soundboard-audio-picker">
             <input
               accept="audio/mpeg,audio/ogg,audio/webm,audio/mp4,audio/wav,audio/x-wav,audio/aac"
               className="soundboard-file-input"
@@ -396,9 +421,12 @@ export function Soundboard() {
               onClick={() => fileInputRef.current?.click()}
               type="button"
             >
-              {validatingFile ? 'Checking audio…' : 'Choose audio'}
+              {validatingFile ? 'Checking audio…' : 'Choose audio file'}
             </button>
           </div>
+          <p className="soundboard-upload-hint">
+            Supported: MP3, OGG, WebM, MP4, WAV, AAC
+          </p>
 
           {selectedFile && durationMs !== null && (
             <div className="soundboard-selected-file">
@@ -427,10 +455,28 @@ export function Soundboard() {
               <progress max="100" value={uploadProgress} />
             </div>
           )}
+
+          <div className="soundboard-fields">
+            <label>
+              <span>Name</span>
+              <input
+                maxLength={MAX_SOUND_NAME_LENGTH}
+                onChange={(event) => setName(event.currentTarget.value)}
+                placeholder="e.g. Dramatic pause"
+                required
+                value={name}
+              />
+            </label>
+            <EmojiSelector
+              disabled={uploading}
+              id="new-sound-emoji"
+              label="Emoji"
+              onChange={setEmoji}
+              value={emoji}
+            />
+          </div>
+
           <div className="soundboard-submit-row">
-            <span className="soundboard-upload-hint">
-              Supported: MP3, OGG, WebM, MP4, WAV, AAC
-            </span>
             <button
               className="soundboard-submit"
               disabled={
@@ -449,52 +495,6 @@ export function Soundboard() {
       </div>
     </section>
   )
-}
-
-async function readAudioDuration(file: File): Promise<number> {
-  const objectUrl = URL.createObjectURL(file)
-  const audio = document.createElement('audio')
-  audio.preload = 'metadata'
-
-  return new Promise<number>((resolve, reject) => {
-    let settled = false
-    const timeoutId = window.setTimeout(() => {
-      finish(new Error('Could not read the audio duration.'))
-    }, 10_000)
-
-    function finish(error?: Error, duration?: number) {
-      if (settled) {
-        return
-      }
-      settled = true
-      window.clearTimeout(timeoutId)
-      audio.onloadedmetadata = null
-      audio.onerror = null
-      audio.removeAttribute('src')
-      audio.load()
-      URL.revokeObjectURL(objectUrl)
-
-      if (error) {
-        reject(error)
-      } else if (duration !== undefined) {
-        resolve(duration)
-      }
-    }
-
-    audio.onloadedmetadata = () => {
-      if (!Number.isFinite(audio.duration) || audio.duration <= 0) {
-        finish(new Error('The audio file has no readable duration.'))
-        return
-      }
-      if (audio.duration > MAX_SOUND_DURATION_MS / 1000) {
-        finish(new Error('Audio clips must be no more than 5 seconds long.'))
-        return
-      }
-      finish(undefined, Math.round(audio.duration * 1000))
-    }
-    audio.onerror = () => finish(new Error('This audio file could not be decoded.'))
-    audio.src = objectUrl
-  })
 }
 
 function formatDuration(durationMs: number): string {

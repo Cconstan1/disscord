@@ -129,10 +129,18 @@
   font-weight: 650;
 }
 
-.soundboard-delete {
+.soundboard-card-actions {
   position: absolute;
-  right: 6px;
   bottom: 5px;
+  left: 6px;
+  right: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.soundboard-edit,
+.soundboard-delete {
   padding: 3px 5px;
   border: 0;
   color: #8d8897;
@@ -141,10 +149,15 @@
   font-size: 9px;
 }
 
+.soundboard-edit:hover:not(:disabled) {
+  color: #d7bcff;
+}
+
 .soundboard-delete:hover:not(:disabled) {
   color: #ff9a9a;
 }
 
+.soundboard-edit:disabled,
 .soundboard-delete:disabled {
   cursor: wait;
   opacity: 0.5;
@@ -158,11 +171,57 @@
   background: rgba(21, 21, 26, 0.72);
 }
 
+.soundboard-uploader .soundboard-form-heading {
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.soundboard-audio-picker {
+  display: flex;
+  align-items: center;
+}
+
+.soundboard-uploader .soundboard-upload-hint {
+  display: block;
+  margin: 8px 0 0;
+}
+
+.soundboard-uploader .soundboard-fields {
+  margin-top: 14px;
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.soundboard-uploader .soundboard-fields > label {
+  width: 100%;
+  flex: none;
+}
+
+.soundboard-uploader .soundboard-fields .emoji-selector {
+  flex: none;
+  margin-right: 0;
+}
+
+.soundboard-uploader .soundboard-selected-file,
+.soundboard-uploader .soundboard-progress,
+.soundboard-uploader .soundboard-submit-row {
+  justify-content: flex-start;
+}
+
+.soundboard-uploader .soundboard-submit-row {
+  margin-top: 14px;
+}
+
 .soundboard-form-heading,
 .soundboard-fields,
+.soundboard-editor-fields,
 .soundboard-submit-row,
 .soundboard-selected-file,
-.soundboard-progress {
+.soundboard-progress,
+.soundboard-replacement,
+.soundboard-editor-footer {
   display: flex;
   align-items: center;
 }
@@ -195,7 +254,7 @@
   gap: 9px;
 }
 
-.soundboard-fields label {
+.soundboard-fields > label {
   min-width: 0;
   flex: 1;
   display: flex;
@@ -222,8 +281,116 @@
   border-color: #79618f;
 }
 
-.soundboard-emoji-field {
-  max-width: 86px;
+.soundboard-fields .emoji-selector {
+  flex: 0 0 auto;
+  margin-right: 22px;
+}
+
+.soundboard-editor {
+  margin-top: 16px;
+  padding: 16px;
+  border: 1px solid #4b4057;
+  border-radius: 10px;
+  background: rgba(34, 31, 41, 0.95);
+}
+
+.soundboard-editor .soundboard-form-heading {
+  margin-bottom: 12px;
+}
+
+.soundboard-editor .soundboard-form-heading > div > span {
+  display: block;
+  margin-top: 4px;
+  color: #898594;
+  font-size: 10px;
+}
+
+.soundboard-editor-close,
+.soundboard-editor-cancel {
+  padding: 6px 9px;
+  border: 1px solid #494450;
+  border-radius: 6px;
+  color: #c8c3d0;
+  background: #25232c;
+  cursor: pointer;
+  font-size: 10px;
+}
+
+.soundboard-editor-close:disabled,
+.soundboard-editor-cancel:disabled {
+  cursor: wait;
+  opacity: 0.5;
+}
+
+.soundboard-editor-fields {
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.soundboard-editor-fields > label {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  color: #aaa5b7;
+  font-size: 10px;
+}
+
+.soundboard-editor-fields > label input {
+  width: 100%;
+  height: 35px;
+  padding: 0 9px;
+  border: 1px solid #393842;
+  border-radius: 7px;
+  outline: none;
+  color: #eeeaf5;
+  background: #19191f;
+  font: inherit;
+  font-size: 11px;
+}
+
+.soundboard-editor-fields .emoji-selector {
+  flex: 0 0 auto;
+}
+
+.soundboard-replacement {
+  margin-top: 14px;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.soundboard-replacement > div {
+  min-width: 0;
+}
+
+.soundboard-replacement strong {
+  color: #d7d2df;
+  font-size: 11px;
+}
+
+.soundboard-replacement p {
+  margin: 4px 0 0;
+  color: #898594;
+  font-size: 10px;
+  overflow-wrap: anywhere;
+}
+
+.soundboard-editor-footer {
+  margin-top: 14px;
+  justify-content: space-between;
+  gap: 12px;
+  color: #777482;
+  font-size: 10px;
+}
+
+.soundboard-editor-footer > div {
+  display: flex;
+  gap: 8px;
+}
+
+.soundboard-editor-footer .soundboard-submit {
+  height: 32px;
 }
 
 .soundboard-file-input {
@@ -341,8 +508,27 @@
     flex-wrap: wrap;
   }
 
-  .soundboard-fields label:first-child {
-    flex-basis: calc(100% - 96px);
+  .soundboard-fields > label:first-child,
+  .soundboard-fields .emoji-selector {
+    flex-basis: 100%;
+  }
+
+  .soundboard-fields .emoji-selector {
+    margin-right: 0;
+  }
+
+  .soundboard-editor-fields {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .soundboard-editor-fields .emoji-selector {
+    width: 100%;
+    flex: auto;
+  }
+
+  .soundboard-editor-footer {
+    align-items: flex-end;
   }
 
   .soundboard-choose-button {
