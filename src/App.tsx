@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { CallPanel } from './components/CallPanel.tsx'
 import { ChatPanel } from './components/ChatPanel.tsx'
 import { Soundboard } from './components/Soundboard.tsx'
 import { useAuth } from './hooks/useAuth.ts'
@@ -41,22 +42,17 @@ function App() {
           <span className="notice-icon" aria-hidden="true">✦</span>
           <div>
             <strong>You're through the door.</strong>
-            <p>Persistent chat and the shared soundboard are live. Voice/video is next.</p>
+            <p>The peer-to-peer call, persistent chat, and shared soundboard are ready.</p>
           </div>
         </div>
         {signOutError && <p className="action-error" role="alert">{signOutError}</p>}
       </section>
 
+      <CallPanel />
       <ChatPanel />
       <Soundboard />
 
       <section className="feature-grid" aria-label="Philosophy Night features">
-        <article className="feature-card">
-          <span className="feature-icon" aria-hidden="true">◉</span>
-          <div className="feature-label">THE CALL</div>
-          <h2>Six seats, one stage.</h2>
-          <p>Video, voice, and screen sharing for the whole group.</p>
-        </article>
         <article className="feature-card">
           <span className="feature-icon" aria-hidden="true">▤</span>
           <div className="feature-label">THE THREAD</div>

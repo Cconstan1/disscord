@@ -228,6 +228,196 @@ service cloud.firestore {
         && resource.data.createdBy == request.auth.uid;
     }
 
+    match /calls/{roomId} {
+      match /participants/{uid} {
+        allow get, list: if isAllowlistedMember();
+
+        allow create: if isAllowlistedMember()
+          && roomId == 'philosophy-night'
+          && request.auth.uid == uid
+          && request.resource.data.keys().hasAll([
+            'uid',
+            'sessionId',
+            'displayName',
+            'cameraOn',
+            'screenSharing',
+            'joinedAt',
+            'lastSeenAt'
+          ])
+          && request.resource.data.keys().hasOnly([
+            'uid',
+            'sessionId',
+            'displayName',
+            'cameraOn',
+            'screenSharing',
+            'joinedAt',
+            'lastSeenAt'
+          ])
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.sessionId is string
+          && request.resource.data.sessionId.size() <= 64
+          && request.resource.data.displayName is string
+          && request.resource.data.displayName.size() > 0
+          && request.resource.data.displayName.size() <= 80
+          && request.resource.data.cameraOn == false
+          && request.resource.data.screenSharing == false
+          && request.resource.data.joinedAt == request.time
+          && request.resource.data.lastSeenAt == request.time;
+
+        allow update: if isAllowlistedMember()
+          && roomId == 'philosophy-night'
+          && request.auth.uid == uid
+          && request.resource.data.keys().hasAll([
+            'uid',
+            'sessionId',
+            'displayName',
+            'cameraOn',
+            'screenSharing',
+            'joinedAt',
+            'lastSeenAt'
+          ])
+          && request.resource.data.keys().hasOnly([
+            'uid',
+            'sessionId',
+            'displayName',
+            'cameraOn',
+            'screenSharing',
+            'joinedAt',
+            'lastSeenAt',
+            'updatedAt'
+          ])
+          && request.resource.data.uid == resource.data.uid
+          && request.resource.data.displayName is string
+          && request.resource.data.displayName.size() > 0
+          && request.resource.data.displayName.size() <= 80
+          && request.resource.data.cameraOn is bool
+          && request.resource.data.screenSharing is bool
+          && request.resource.data.lastSeenAt == request.time
+          && (
+            (
+              request.resource.data.sessionId != resource.data.sessionId
+              && request.resource.data.sessionId is string
+              && request.resource.data.sessionId.size() <= 64
+              && request.resource.data.joinedAt == request.time
+              && !request.resource.data.keys().hasAny(['updatedAt'])
+            )
+            || (
+              request.resource.data.sessionId == resource.data.sessionId
+              && request.resource.data.joinedAt == resource.data.joinedAt
+              && request.resource.data.updatedAt == request.time
+            )
+          );
+
+        allow delete: if isAllowlistedMember()
+          && roomId == 'philosophy-night'
+          && request.auth.uid == uid;
+      }
+
+      match /signals/{signalId} {
+        allow get, list: if isAllowlistedMember()
+          && roomId == 'philosophy-night'
+          && (
+            resource.data.toUid == request.auth.uid
+            || resource.data.fromUid == request.auth.uid
+          );
+
+        allow create: if isAllowlistedMember()
+          && roomId == 'philosophy-night'
+          && request.resource.data.keys().hasAll([
+            'fromUid',
+            'toUid',
+            'fromSessionId',
+            'toSessionId',
+            'kind',
+            'payload',
+            'createdAt'
+          ])
+          && request.resource.data.keys().hasOnly([
+            'fromUid',
+            'toUid',
+            'fromSessionId',
+            'toSessionId',
+            'kind',
+            'payload',
+            'createdAt'
+          ])
+          && request.resource.data.fromUid == request.auth.uid
+          && request.resource.data.toUid is string
+          && request.resource.data.toUid.size() > 0
+          && request.resource.data.toUid.size() <= 128
+          && request.resource.data.toUid != request.auth.uid
+          && request.resource.data.fromSessionId is string
+          && request.resource.data.fromSessionId.size() > 0
+          && request.resource.data.fromSessionId.size() <= 64
+          && request.resource.data.toSessionId is string
+          && request.resource.data.toSessionId.size() > 0
+          && request.resource.data.toSessionId.size() <= 64
+          && request.resource.data.createdAt == request.time
+          && exists(
+            /databases/$(database)/documents/calls/$(roomId)/participants/$(request.resource.data.fromUid)
+          )
+          && get(
+            /databases/$(database)/documents/calls/$(roomId)/participants/$(request.resource.data.fromUid)
+          ).data.sessionId == request.resource.data.fromSessionId
+          && exists(
+            /databases/$(database)/documents/calls/$(roomId)/participants/$(request.resource.data.toUid)
+          )
+          && get(
+            /databases/$(database)/documents/calls/$(roomId)/participants/$(request.resource.data.toUid)
+          ).data.sessionId == request.resource.data.toSessionId
+          && (
+            (
+              request.resource.data.kind == 'description'
+              && request.resource.data.payload is map
+              && request.resource.data.payload.keys().hasAll(['type', 'sdp'])
+              && request.resource.data.payload.keys().hasOnly(['type', 'sdp'])
+              && request.resource.data.payload.type in ['offer', 'answer']
+              && request.resource.data.payload.sdp is string
+              && request.resource.data.payload.sdp.size() <= 20000
+            )
+            || (
+              request.resource.data.kind == 'candidate'
+              && request.resource.data.payload is map
+              && request.resource.data.payload.keys().hasAll([
+                'candidate',
+                'sdpMid',
+                'sdpMLineIndex'
+              ])
+              && request.resource.data.payload.keys().hasOnly([
+                'candidate',
+                'sdpMid',
+                'sdpMLineIndex'
+              ])
+              && request.resource.data.payload.candidate is string
+              && request.resource.data.payload.candidate.size() <= 2048
+              && (
+                request.resource.data.payload.sdpMid == null
+                || (
+                  request.resource.data.payload.sdpMid is string
+                  && request.resource.data.payload.sdpMid.size() <= 128
+                )
+              )
+              && (
+                request.resource.data.payload.sdpMLineIndex == null
+                || (
+                  request.resource.data.payload.sdpMLineIndex is int
+                  && request.resource.data.payload.sdpMLineIndex >= 0
+                  && request.resource.data.payload.sdpMLineIndex <= 16
+                )
+              )
+            )
+          );
+
+        allow update: if false;
+        allow delete: if isAllowlistedMember()
+          && roomId == 'philosophy-night'
+          && (
+            resource.data.fromUid == request.auth.uid
+            || resource.data.toUid == request.auth.uid
+          );
+      }
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

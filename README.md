@@ -51,13 +51,20 @@ Preventing account creation/sign-in itself requires an Identity Platform
 blocking function or a provider/domain restriction. With no backend function,
 the guarantee is that nonmembers cannot read or write protected app data.
 
-The `/config/room` rule protects reads of that Firestore document, but a Daily
-room URL is not an access credential. A public Daily room can be joined by
-anyone who obtains its URL. For a private Daily room, use per-member meeting
-tokens in `/config/dailyTokens/{firebaseUid}`; the rules permit a member to
-read only their own token document. Generate and rotate tokens outside the
-browser, bind each token to the private room and that member, and give tokens
-an expiry. Never put the Daily API key in the app or Firestore.
+## The Call
+
+The call uses a six-person WebRTC mesh with public Google and Cloudflare STUN
+servers. Publish the `/calls/philosophy-night` participant and signaling rules
+from `firestore.rules` before joining. Microphone and camera media travel
+directly between browsers; Firestore carries only participant status and
+connection signaling.
+
+This design has no TURN relay. It is free of media-service charges, but some
+firewalls and symmetric NATs block direct connections, and each participant
+uploads media to every other participant. Camera starts off. Screen-share audio
+depends on browser support and the selected tab or display source. Use HTTPS
+(GitHub Pages provides it) and grant browser microphone, camera, or screen
+permissions as needed.
 
 Storage Rules enforce per-file size and content-type limits. They cannot
 enforce a project-wide 4 GB aggregate cap. A total computed from client-written
