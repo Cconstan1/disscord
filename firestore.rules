@@ -406,6 +406,11 @@ service cloud.firestore {
                 )
               )
             )
+            || (
+              request.resource.data.kind == 'renegotiate'
+              && request.resource.data.payload is map
+              && request.resource.data.payload.keys().hasOnly([])
+            )
           );
 
         allow update: if false;

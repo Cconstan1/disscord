@@ -33,6 +33,22 @@ contain the same six exact, verified sign-in emails. Any remaining
 `REPLACE_WITH_MEMBER_*_EMAIL` entries must be replaced. The rules fail closed
 for emails that are not on the allowlist.
 `firebase.json` points the Firebase CLI at these rules files.
+Sign in to the Firebase CLI once with `npx firebase login`, then deploy only
+the rules you changed, or both rule sets together:
+
+```sh
+# Firestore only
+npm run deploy:firestore-rules -- --project YOUR_FIREBASE_PROJECT_ID
+
+# Storage only
+npm run deploy:storage-rules -- --project YOUR_FIREBASE_PROJECT_ID
+
+# Both Firestore and Storage rules
+npm run deploy:rules -- --project YOUR_FIREBASE_PROJECT_ID
+```
+
+Passing `--project` explicitly avoids deploying rules to the wrong Firebase
+project. These commands do not deploy the web app.
 The soundboard playback feature also requires publishing the
 `/soundboardPlayback/{eventId}` match from `firestore.rules`. Playback event
 documents are readable by allowlisted members, can only be created by a
@@ -57,7 +73,10 @@ The call uses a six-person WebRTC mesh with public Google and Cloudflare STUN
 servers. Publish the `/calls/philosophy-night` participant and signaling rules
 from `firestore.rules` before joining. Microphone and camera media travel
 directly between browsers; Firestore carries only participant status and
-connection signaling.
+connection signaling. Camera and screen-share track changes trigger a fresh
+offer/answer exchange so existing peers can receive the updated tracks.
+Participant presence refreshes every minute; entries that have not refreshed
+for five minutes are ignored, preventing abandoned tabs from appearing active.
 
 This design has no TURN relay. It is free of media-service charges, but some
 firewalls and symmetric NATs block direct connections, and each participant

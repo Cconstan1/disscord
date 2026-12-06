@@ -7,6 +7,9 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
+    "deploy:firestore-rules": "firebase deploy --only firestore:rules",
+    "deploy:storage-rules": "firebase deploy --only storage",
+    "deploy:rules": "firebase deploy --only firestore:rules,storage",
     "preview": "vite preview"
   },
   "dependencies": {
@@ -20,6 +23,7 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
+    "firebase-tools": "^15.38.1",
     "oxlint": "^1.94.0",
     "typescript": "~7.0.2",
     "vite": "^8.4.0"

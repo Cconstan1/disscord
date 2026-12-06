@@ -20,6 +20,8 @@ const ICE_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun.cloudflare.com:3478' },
 ]
+const PRESENCE_HEARTBEAT_MS = 60_000
+const PRESENCE_EXPIRY_MS = 5 * 60_000
 
 type PeerConnectionRecord = {
   uid: string
@@ -27,6 +29,7 @@ type PeerConnectionRecord = {
   connection: RTCPeerConnection
   initiator: boolean
   makingOffer: boolean
+  needsOffer: boolean
   pendingCandidates: RTCIceCandidateInit[]
   remoteMedia: MediaStream
   remoteScreen: MediaStream
@@ -46,6 +49,8 @@ type CallSession = {
   remoteParticipants: CallParticipant[]
   signalQueue: Promise<void>
   pendingWrites: Set<Promise<void>>
+  presenceInterval: number | null
+  presenceHeartbeat: Promise<void> | null
   participantCreated: boolean
   closed: boolean
   stoppingScreen: boolean
@@ -128,6 +133,62 @@ export function CallPanel() {
       .finally(() => session.pendingWrites.delete(write))
   }
 
+  function makeOffer(
+    session: CallSession,
+    peer: PeerConnectionRecord,
+    queueIfBusy = false,
+  ) {
+    const connection = peer.connection
+    if (!peer.initiator || session.closed) {
+      return
+    }
+    if (peer.makingOffer || connection.signalingState !== 'stable') {
+      if (queueIfBusy) {
+        peer.needsOffer = true
+      }
+      return
+    }
+
+    peer.makingOffer = true
+    peer.needsOffer = false
+    void (async () => {
+      try {
+        await connection.setLocalDescription(await connection.createOffer())
+        const description = connection.localDescription
+        if (!session.closed && description?.type === 'offer') {
+          sendSignal(session, peer, 'description', {
+            type: 'offer',
+            sdp: description.sdp,
+          })
+        }
+      } catch (error) {
+        showError(error, `Could not negotiate a connection with ${peer.uid}.`)
+      } finally {
+        peer.makingOffer = false
+        if (peer.needsOffer && !session.closed && connection.signalingState === 'stable') {
+          makeOffer(session, peer)
+        }
+      }
+    })()
+  }
+
+  function requestRenegotiation(session: CallSession, peer: PeerConnectionRecord) {
+    if (session.closed) {
+      return
+    }
+    if (peer.initiator) {
+      makeOffer(session, peer, true)
+    } else {
+      sendSignal(session, peer, 'renegotiate', {})
+    }
+  }
+
+  function renegotiatePeers(session: CallSession) {
+    for (const peer of session.peers.values()) {
+      requestRenegotiation(session, peer)
+    }
+  }
+
   function ensurePeer(
     session: CallSession,
     participant: CallParticipant,
@@ -168,6 +229,7 @@ export function CallPanel() {
       connection,
       initiator: session.uid < participant.uid,
       makingOffer: false,
+      needsOffer: false,
       pendingCandidates: [],
       remoteMedia: new MediaStream(),
       remoteScreen: new MediaStream(),
@@ -191,30 +253,7 @@ export function CallPanel() {
     }
 
     connection.onnegotiationneeded = () => {
-      if (!peer.initiator || peer.makingOffer || connection.signalingState !== 'stable') {
-        return
-      }
-      void (async () => {
-        try {
-          peer.makingOffer = true
-          await connection.setLocalDescription()
-          const description = connection.localDescription
-          if (
-            !session.closed
-            && description
-            && description.type === 'offer'
-          ) {
-            sendSignal(session, peer, 'description', {
-              type: 'offer',
-              sdp: description.sdp,
-            })
-          }
-        } catch (error) {
-          showError(error, `Could not negotiate a connection with ${participant.displayName}.`)
-        } finally {
-          peer.makingOffer = false
-        }
-      })()
+      makeOffer(session, peer)
     }
 
     connection.ontrack = (event) => {
@@ -275,7 +314,11 @@ export function CallPanel() {
       const participant = knownParticipant?.sessionId === signal.fromSessionId
         ? knownParticipant
         : await getCallParticipant(signal.fromUid)
-      if (!participant || participant.sessionId !== signal.fromSessionId) {
+      if (
+        !participant
+        || participant.sessionId !== signal.fromSessionId
+        || !isParticipantActive(participant)
+      ) {
         consumed = true
         return
       }
@@ -286,6 +329,14 @@ export function CallPanel() {
           peer.pendingCandidates.push(signal.payload)
         } else {
           await peer.connection.addIceCandidate(signal.payload)
+        }
+        consumed = true
+        return
+      }
+
+      if (signal.kind === 'renegotiate') {
+        if (peer.initiator) {
+          makeOffer(session, peer, true)
         }
         consumed = true
         return
@@ -315,6 +366,8 @@ export function CallPanel() {
             sdp: answer.sdp,
           })
         }
+      } else if (peer.initiator && peer.needsOffer) {
+        makeOffer(session, peer)
       }
       consumed = true
     } finally {
@@ -369,6 +422,8 @@ export function CallPanel() {
         remoteParticipants: [],
         signalQueue: Promise.resolve(),
         pendingWrites: new Set(),
+        presenceInterval: null,
+        presenceHeartbeat: null,
         participantCreated: false,
         closed: false,
         stoppingScreen: false,
@@ -391,6 +446,23 @@ export function CallPanel() {
         return
       }
 
+      activeSession.presenceInterval = window.setInterval(() => {
+        if (activeSession.closed || activeSession.presenceHeartbeat) {
+          return
+        }
+        activeSession.presenceHeartbeat = updateCallParticipant(
+          activeSession.uid,
+          activeSession.sessionId,
+          {},
+        )
+          .catch((error: unknown) => {
+            showError(error, 'Could not refresh call presence.')
+          })
+          .finally(() => {
+            activeSession.presenceHeartbeat = null
+          })
+      }, PRESENCE_HEARTBEAT_MS)
+
       activeSession.participantsUnsubscribe = subscribeToCallParticipants(
         (nextParticipants) => {
           if (activeSession.closed) {
@@ -408,7 +480,9 @@ export function CallPanel() {
           }
 
           const remoteParticipants = nextParticipants.filter(
-            (participant) => participant.uid !== activeSession.uid,
+            (participant) =>
+              participant.uid !== activeSession.uid
+              && isParticipantActive(participant),
           )
           activeSession.remoteParticipants = remoteParticipants
           setParticipants(remoteParticipants)
@@ -528,6 +602,7 @@ export function CallPanel() {
             showError(error, 'Could not update camera status.')
           }
         }
+        renegotiatePeers(session)
         const failed = results.find((result) => result.status === 'rejected')
         if (failed?.status === 'rejected') {
           showError(failed.reason, 'Could not detach the camera from every peer.')
@@ -539,7 +614,11 @@ export function CallPanel() {
       try {
         const cameraStream = await navigator.mediaDevices.getUserMedia({
           audio: false,
-          video: true,
+          video: {
+            width: { ideal: 640, max: 1280 },
+            height: { ideal: 360, max: 720 },
+            frameRate: { ideal: 20, max: 24 },
+          },
         })
         cameraTrack = cameraStream.getVideoTracks()[0] ?? null
         if (!cameraTrack || sessionRef.current !== session) {
@@ -563,6 +642,7 @@ export function CallPanel() {
         }
         setLocalStream(new MediaStream(session.voiceStream.getTracks()))
         setCameraOn(true)
+        renegotiatePeers(session)
       } catch (error) {
         if (cameraTrack) {
           await Promise.allSettled(
@@ -572,6 +652,7 @@ export function CallPanel() {
           )
           session.voiceStream.removeTrack(cameraTrack)
           cameraTrack.stop()
+          renegotiatePeers(session)
         }
         if (sessionRef.current === session) {
           setLocalStream(new MediaStream(session.voiceStream.getTracks()))
@@ -620,6 +701,7 @@ export function CallPanel() {
         } catch (error) {
           errors.push(errorMessageFrom(error, 'Could not update screen-share status.'))
         }
+        renegotiatePeers(session)
       }
     } finally {
       session.stoppingScreen = false
@@ -689,6 +771,7 @@ export function CallPanel() {
 
         setLocalScreenStream(session.screenStream)
         setScreenSharing(true)
+        renegotiatePeers(session)
         setErrorMessage(audioTrack
           ? null
           : 'Screen sharing is on, but this browser or selected source did not provide system audio.')
@@ -709,6 +792,9 @@ export function CallPanel() {
             session.screenStream.removeTrack(track)
             track.stop()
           })
+          if (sessionRef.current === session) {
+            renegotiatePeers(session)
+          }
         }
         if (sessionRef.current === session) {
           setLocalScreenStream(null)
@@ -907,7 +993,13 @@ function ParticipantTile({
       {!local && stream && <MediaAudio stream={stream} volume={volume} />}
       <div className="call-participant-info">
         <strong>{displayName}</strong>
-        <span>{local && micMuted ? 'Mic muted' : hasVideo ? 'Camera on' : 'Voice'}</span>
+        <span>
+          {local && micMuted
+            ? 'Mic muted'
+            : cameraOn
+              ? hasVideo ? 'Camera on' : 'Waiting for video'
+              : 'Voice'}
+        </span>
         {!local && onVolumeChange && (
           <label className="call-volume-control">
             <span>Volume</span>
@@ -1007,6 +1099,10 @@ async function disposeSession(session: CallSession): Promise<void> {
     return
   }
   session.closed = true
+  if (session.presenceInterval !== null) {
+    window.clearInterval(session.presenceInterval)
+    session.presenceInterval = null
+  }
   session.participantsUnsubscribe?.()
   session.signalsUnsubscribe?.()
   for (const peer of session.peers.values()) {
@@ -1020,6 +1116,7 @@ async function disposeSession(session: CallSession): Promise<void> {
     track.stop()
   }
   await session.signalQueue
+  await session.presenceHeartbeat
   await Promise.allSettled([...session.pendingWrites])
 
   if (session.participantCreated) {
@@ -1038,6 +1135,10 @@ async function disposeSession(session: CallSession): Promise<void> {
       throw new Error(errors.join(' '))
     }
   }
+}
+
+function isParticipantActive(participant: CallParticipant, now = Date.now()): boolean {
+  return now - participant.lastSeenAt <= PRESENCE_EXPIRY_MS
 }
 
 function errorMessageFrom(error: unknown, fallback: string): string {

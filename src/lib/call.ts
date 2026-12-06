@@ -11,6 +11,7 @@ import {
   runTransaction,
   serverTimestamp,
   setDoc,
+  Timestamp,
   where,
   writeBatch,
   type Unsubscribe,
@@ -29,6 +30,7 @@ export type CallParticipant = {
   displayName: string
   cameraOn: boolean
   screenSharing: boolean
+  lastSeenAt: number
 }
 
 export type CallSignal =
@@ -57,6 +59,15 @@ export type CallSignal =
         sdpMLineIndex: number | null
       }
     }
+  | {
+      id: string
+      fromUid: string
+      toUid: string
+      fromSessionId: string
+      toSessionId: string
+      kind: 'renegotiate'
+      payload: Record<string, never>
+    }
 
 export function subscribeToCallParticipants(
   onParticipants: (participants: CallParticipant[]) => void,
@@ -72,7 +83,10 @@ export function subscribeToCallParticipants(
       try {
         onParticipants(
           snapshot.docs.map((participant) =>
-            parseParticipant(participant.id, participant.data()),
+            parseParticipant(
+              participant.id,
+              participant.data({ serverTimestamps: 'estimate' }),
+            ),
           ),
         )
       } catch (error) {
@@ -120,7 +134,10 @@ export async function getCallParticipant(uid: string): Promise<CallParticipant |
     doc(db, 'calls', CALL_ROOM_ID, 'participants', uid),
   )
   return participant.exists()
-    ? parseParticipant(participant.id, participant.data())
+    ? parseParticipant(
+      participant.id,
+      participant.data({ serverTimestamps: 'estimate' }),
+    )
     : null
 }
 
@@ -253,6 +270,7 @@ function parseParticipant(id: string, value: Record<string, unknown>): CallParti
     || typeof value.displayName !== 'string'
     || typeof value.cameraOn !== 'boolean'
     || typeof value.screenSharing !== 'boolean'
+    || !(value.lastSeenAt instanceof Timestamp)
   ) {
     throw new Error('Invalid participant document.')
   }
@@ -263,6 +281,7 @@ function parseParticipant(id: string, value: Record<string, unknown>): CallParti
     displayName: value.displayName,
     cameraOn: value.cameraOn,
     screenSharing: value.screenSharing,
+    lastSeenAt: value.lastSeenAt.toMillis(),
   }
 }
 
@@ -316,6 +335,14 @@ function parseSignal(id: string, value: Record<string, unknown>): CallSignal {
         sdpMid: payload.sdpMid,
         sdpMLineIndex: payload.sdpMLineIndex,
       },
+    }
+  }
+
+  if (value.kind === 'renegotiate' && Object.keys(payload).length === 0) {
+    return {
+      ...common,
+      kind: 'renegotiate',
+      payload: {},
     }
   }
 
