@@ -757,11 +757,30 @@ export function CallPanel() {
       }
 
       let capturedStream: MediaStream | null = null
+      let audioCaptureFailed = false
       try {
-        capturedStream = await navigator.mediaDevices.getDisplayMedia({
-          video: true,
-          audio: true,
-        })
+        try {
+          capturedStream = await navigator.mediaDevices.getDisplayMedia({
+            video: true,
+            audio: true,
+          })
+        } catch (error) {
+          if (!isAudioCaptureStartError(error)) {
+            throw error
+          }
+          audioCaptureFailed = true
+          try {
+            capturedStream = await navigator.mediaDevices.getDisplayMedia({
+              video: true,
+              audio: false,
+            })
+          } catch (fallbackError) {
+            throw new Error(
+              `Chrome could not start audio capture (${errorMessageFrom(error, 'unknown error')}). `
+              + `The video-only retry also failed (${errorMessageFrom(fallbackError, 'unknown error')}).`,
+            )
+          }
+        }
         if (sessionRef.current !== session) {
           capturedStream.getTracks().forEach((track) => track.stop())
           return
@@ -797,7 +816,9 @@ export function CallPanel() {
         renegotiatePeers(session)
         setErrorMessage(audioTrack
           ? null
-          : 'Screen sharing is on, but this browser or selected source did not provide system audio.')
+          : audioCaptureFailed
+            ? 'Screen sharing is on without system audio because Chrome could not start audio capture.'
+            : 'Screen sharing is on, but this browser or selected source did not provide system audio.')
         videoTrack.onended = () => {
           void stopScreenShare(session).catch((error: unknown) => {
             showError(error, 'Could not stop screen sharing.')
@@ -1178,4 +1199,12 @@ function isParticipantActive(participant: CallParticipant, now = Date.now()): bo
 
 function errorMessageFrom(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback
+}
+
+function isAudioCaptureStartError(error: unknown): boolean {
+  return error instanceof Error
+    && (
+      error.name === 'NotReadableError'
+      || /could not start audio source/i.test(error.message)
+    )
 }
