@@ -616,9 +616,10 @@ export function CallPanel() {
           return
         }
         const results = await Promise.allSettled(
-          [...session.peers.values()].map((peer) =>
-            peer.cameraTransceiver.sender.replaceTrack(null),
-          ),
+          [...session.peers.values()].map(async (peer) => {
+            await peer.cameraTransceiver.sender.replaceTrack(null)
+            peer.cameraTransceiver.direction = 'recvonly'
+          }),
         )
         session.voiceStream.removeTrack(currentTrack)
         currentTrack.stop()
@@ -657,9 +658,10 @@ export function CallPanel() {
 
         session.voiceStream.addTrack(cameraTrack)
         const results = await Promise.allSettled(
-          [...session.peers.values()].map((peer) =>
-            peer.cameraTransceiver.sender.replaceTrack(cameraTrack),
-          ),
+          [...session.peers.values()].map(async (peer) => {
+            peer.cameraTransceiver.direction = 'sendrecv'
+            await peer.cameraTransceiver.sender.replaceTrack(cameraTrack)
+          }),
         )
         const failed = results.find((result) => result.status === 'rejected')
         if (failed?.status === 'rejected') {
@@ -678,9 +680,10 @@ export function CallPanel() {
       } catch (error) {
         if (cameraTrack) {
           await Promise.allSettled(
-            [...session.peers.values()].map((peer) =>
-              peer.cameraTransceiver.sender.replaceTrack(null),
-            ),
+            [...session.peers.values()].map(async (peer) => {
+              await peer.cameraTransceiver.sender.replaceTrack(null)
+              peer.cameraTransceiver.direction = 'recvonly'
+            }),
           )
           session.voiceStream.removeTrack(cameraTrack)
           cameraTrack.stop()
