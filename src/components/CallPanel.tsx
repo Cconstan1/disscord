@@ -74,6 +74,11 @@ type ScreenShare = {
   stream: MediaStream
 }
 
+type DisplayMediaAudioOptions = DisplayMediaStreamOptions & {
+  systemAudio: 'include'
+  windowAudio: 'window'
+}
+
 export function CallPanel() {
   const { user } = useAuth()
   const [participants, setParticipants] = useState<CallParticipant[]>([])
@@ -759,11 +764,14 @@ export function CallPanel() {
       let capturedStream: MediaStream | null = null
       let audioCaptureFailed = false
       try {
+        const captureOptions = {
+          video: true,
+          audio: true,
+          systemAudio: 'include',
+          windowAudio: 'window',
+        } satisfies DisplayMediaAudioOptions
         try {
-          capturedStream = await navigator.mediaDevices.getDisplayMedia({
-            video: true,
-            audio: true,
-          })
+          capturedStream = await navigator.mediaDevices.getDisplayMedia(captureOptions)
         } catch (error) {
           if (!isAudioCaptureStartError(error)) {
             throw error

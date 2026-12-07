@@ -84,7 +84,9 @@ uploads media to every other participant. Camera starts off. Screen-share audio
 depends on browser support and the selected tab or display source. Use HTTPS
 (GitHub Pages provides it) and grant browser microphone, camera, or screen
 permissions as needed. If Chrome cannot start screen audio capture, the app
-reopens the picker for a video-only share.
+reopens the picker for a video-only share. Capture requests include Chrome hints
+to offer system audio for screen shares and selected-window audio for window
+shares; browser and operating-system support still determines availability.
 
 Storage Rules enforce per-file size and content-type limits. They cannot
 enforce a project-wide 4 GB aggregate cap. A total computed from client-written
