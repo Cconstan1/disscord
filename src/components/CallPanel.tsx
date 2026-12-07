@@ -273,10 +273,10 @@ export function CallPanel() {
         return
       }
 
-      const isCameraTrack = matchesTransceiver(event.transceiver, cameraTransceiver)
+      const isCameraTrack = matchesTransceiver(event.transceiver, peer.cameraTransceiver)
         || event.transceiver.mid === CALL_MEDIA_MIDS.camera
-      const isScreenTrack = matchesTransceiver(event.transceiver, screenVideoTransceiver)
-        || matchesTransceiver(event.transceiver, screenAudioTransceiver)
+      const isScreenTrack = matchesTransceiver(event.transceiver, peer.screenVideoTransceiver)
+        || matchesTransceiver(event.transceiver, peer.screenAudioTransceiver)
         || event.transceiver.mid === CALL_MEDIA_MIDS.screenVideo
         || event.transceiver.mid === CALL_MEDIA_MIDS.screenAudio
       const target = isCameraTrack
@@ -287,8 +287,8 @@ export function CallPanel() {
       if (import.meta.env.DEV && event.track.kind === 'video') {
         console.info('[Disscord] Remote video track routing', {
           mid: event.transceiver.mid,
-          cameraMid: cameraTransceiver.mid,
-          screenMid: screenVideoTransceiver.mid,
+          cameraMid: peer.cameraTransceiver.mid,
+          screenMid: peer.screenVideoTransceiver.mid,
           isCameraTrack,
           isScreenTrack,
           target: target === peer.remoteScreen ? 'screen' : 'media',
@@ -380,6 +380,7 @@ export function CallPanel() {
       }
 
       await peer.connection.setRemoteDescription(description)
+      bindPeerTransceivers(peer)
 
       for (const candidate of peer.pendingCandidates.splice(0)) {
         await peer.connection.addIceCandidate(candidate)
@@ -1156,6 +1157,23 @@ function matchesTransceiver(
       && expected.mid !== null
       && actual.mid === expected.mid
     )
+}
+
+function bindPeerTransceivers(peer: PeerConnectionRecord): void {
+  const transceivers = peer.connection.getTransceivers()
+  const byMid = new Map(
+    transceivers
+      .filter((transceiver): transceiver is RTCRtpTransceiver & { mid: string } =>
+        transceiver.mid !== null,
+      )
+      .map((transceiver) => [transceiver.mid, transceiver]),
+  )
+
+  peer.cameraTransceiver = byMid.get(CALL_MEDIA_MIDS.camera) ?? peer.cameraTransceiver
+  peer.screenVideoTransceiver = byMid.get(CALL_MEDIA_MIDS.screenVideo)
+    ?? peer.screenVideoTransceiver
+  peer.screenAudioTransceiver = byMid.get(CALL_MEDIA_MIDS.screenAudio)
+    ?? peer.screenAudioTransceiver
 }
 
 async function disposeSession(session: CallSession): Promise<void> {
