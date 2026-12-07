@@ -674,9 +674,6 @@ export function CallPanel() {
         setLocalStream(new MediaStream(session.voiceStream.getTracks()))
         setCameraOn(true)
         renegotiatePeers(session)
-        void logCameraSenderState(session, cameraTrack).catch((error: unknown) => {
-          console.error('[Disscord] Could not inspect camera senders.', error)
-        })
       } catch (error) {
         if (cameraTrack) {
           await Promise.allSettled(
@@ -1180,53 +1177,6 @@ function bindPeerTransceivers(peer: PeerConnectionRecord): void {
     ?? peer.screenVideoTransceiver
   peer.screenAudioTransceiver = byMid.get(CALL_MEDIA_MIDS.screenAudio)
     ?? peer.screenAudioTransceiver
-}
-
-async function logCameraSenderState(
-  session: CallSession,
-  cameraTrack: MediaStreamTrack,
-): Promise<void> {
-  await new Promise<void>((resolve) => window.setTimeout(resolve, 1500))
-  if (session.closed) {
-    return
-  }
-
-  const peerStates = await Promise.all(
-    [...session.peers.values()].map(async (peer) => {
-      const transceiver = peer.cameraTransceiver
-      const stats = await peer.connection.getStats()
-      const outboundVideo: Array<{
-        mid: string | null
-        bytesSent: number | undefined
-        framesEncoded: number | undefined
-      }> = []
-      stats.forEach((report) => {
-        if (report.type !== 'outbound-rtp') {
-          return
-        }
-        const outbound = report as RTCOutboundRtpStreamStats
-        if (outbound.kind === 'video') {
-          outboundVideo.push({
-            mid: outbound.mid ?? null,
-            bytesSent: outbound.bytesSent,
-            framesEncoded: outbound.framesEncoded,
-          })
-        }
-      })
-
-      return {
-        transceiverMid: transceiver.mid,
-        direction: transceiver.direction,
-        currentDirection: transceiver.currentDirection,
-        senderHasCameraTrack: transceiver.sender.track === cameraTrack,
-        senderTrackReadyState: transceiver.sender.track?.readyState ?? null,
-        connectionState: peer.connection.connectionState,
-        iceConnectionState: peer.connection.iceConnectionState,
-        outboundVideo,
-      }
-    }),
-  )
-  console.info('[Disscord] Camera sender diagnostics', peerStates)
 }
 
 async function disposeSession(session: CallSession): Promise<void> {
