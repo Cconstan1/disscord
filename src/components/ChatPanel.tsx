@@ -34,7 +34,7 @@ export function ChatPanel() {
     () => db ? null : 'Firebase Firestore is not configured.',
   )
   const fileInputRef = useRef<HTMLInputElement>(null)
-  const bottomRef = useRef<HTMLDivElement>(null)
+  const feedRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     if (!db) {
@@ -55,7 +55,10 @@ export function ChatPanel() {
   }, [])
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+    const feed = feedRef.current
+    if (feed) {
+      feed.scrollTop = feed.scrollHeight
+    }
   }, [messages])
 
   function chooseImage(file: File | null) {
@@ -145,7 +148,7 @@ export function ChatPanel() {
         <span className="chat-retention">History stays here</span>
       </header>
 
-      <div className="chat-feed" aria-live="polite" aria-busy={loading}>
+      <div className="chat-feed" aria-live="polite" aria-busy={loading} ref={feedRef}>
         {loading && <p className="chat-empty">Loading the conversation…</p>}
         {!loading && !subscriptionError && messages.length === 0 && (
           <p className="chat-empty">It’s quiet in here. Start the conversation.</p>
@@ -182,7 +185,6 @@ export function ChatPanel() {
             )}
           </article>
         ))}
-        <div ref={bottomRef} />
       </div>
 
       <form className="chat-composer" onSubmit={(event) => void handleSend(event)}>

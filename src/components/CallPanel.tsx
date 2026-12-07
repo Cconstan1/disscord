@@ -20,6 +20,12 @@ const ICE_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun.cloudflare.com:3478' },
 ]
+// Fixed transceiver order gives camera, screen video, and screen audio MIDs 1-3.
+const CALL_MEDIA_MIDS = {
+  camera: '1',
+  screenVideo: '2',
+  screenAudio: '3',
+} as const
 const PRESENCE_HEARTBEAT_MS = 60_000
 const PRESENCE_EXPIRY_MS = 5 * 60_000
 
@@ -103,7 +109,8 @@ export function CallPanel() {
 
   function showError(error: unknown, fallback: string) {
     if (mountedRef.current) {
-      setErrorMessage(errorMessageFrom(error, fallback))
+      const detail = errorMessageFrom(error, '')
+      setErrorMessage(detail ? `${fallback} (${detail})` : fallback)
     }
   }
 
@@ -261,12 +268,28 @@ export function CallPanel() {
         return
       }
 
-      const target = event.transceiver === cameraTransceiver
+      const isCameraTrack = matchesTransceiver(event.transceiver, cameraTransceiver)
+        || event.transceiver.mid === CALL_MEDIA_MIDS.camera
+      const isScreenTrack = matchesTransceiver(event.transceiver, screenVideoTransceiver)
+        || matchesTransceiver(event.transceiver, screenAudioTransceiver)
+        || event.transceiver.mid === CALL_MEDIA_MIDS.screenVideo
+        || event.transceiver.mid === CALL_MEDIA_MIDS.screenAudio
+      const target = isCameraTrack
         ? peer.remoteMedia
-        : event.transceiver === screenVideoTransceiver
-          || event.transceiver === screenAudioTransceiver
+        : isScreenTrack
           ? peer.remoteScreen
           : peer.remoteMedia
+      if (import.meta.env.DEV && event.track.kind === 'video') {
+        console.info('[Disscord] Remote video track routing', {
+          mid: event.transceiver.mid,
+          cameraMid: cameraTransceiver.mid,
+          screenMid: screenVideoTransceiver.mid,
+          isCameraTrack,
+          isScreenTrack,
+          target: target === peer.remoteScreen ? 'screen' : 'media',
+          streamIds: event.streams.map((stream) => stream.id),
+        })
+      }
       if (!target.getTracks().some((track) => track.id === event.track.id)) {
         target.addTrack(event.track)
       }
@@ -1092,6 +1115,18 @@ function closePeer(peer: PeerConnectionRecord) {
   peer.connection.close()
   peer.remoteMedia.getTracks().forEach((track) => peer.remoteMedia.removeTrack(track))
   peer.remoteScreen.getTracks().forEach((track) => peer.remoteScreen.removeTrack(track))
+}
+
+function matchesTransceiver(
+  actual: RTCRtpTransceiver,
+  expected: RTCRtpTransceiver,
+): boolean {
+  return actual === expected
+    || (
+      actual.mid !== null
+      && expected.mid !== null
+      && actual.mid === expected.mid
+    )
 }
 
 async function disposeSession(session: CallSession): Promise<void> {

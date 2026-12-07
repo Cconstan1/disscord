@@ -20,7 +20,7 @@ function App() {
   }
 
   return (
-    <main className="page-shell">
+    <main className="page-shell" id="home">
       <header className="topbar">
         <a className="brand" href="#home" aria-label="Disscord home">
           <span className="brand-mark" aria-hidden="true">d</span>
@@ -34,7 +34,7 @@ function App() {
         </div>
       </header>
 
-      <section className="welcome" id="home">
+      <section className="welcome">
         <div className="eyebrow"><span className="status-dot" /> PHILOSOPHY NIGHT</div>
         <h1>Good ideas.<br /><span>Questionable sound effects.</span></h1>
         <p className="tagline">Talks cheap. Soundbites aren't.</p>
