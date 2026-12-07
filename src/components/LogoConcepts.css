@@ -1,0 +1,324 @@
+.sandbox-roadmap {
+  margin: 76px 0;
+  padding: 26px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: linear-gradient(145deg, rgba(32, 32, 39, 0.96), rgba(25, 25, 31, 0.92));
+}
+
+.sandbox-roadmap-heading {
+  margin-bottom: 22px;
+}
+
+.sandbox-roadmap-heading .feature-label {
+  margin: 0 0 10px;
+}
+
+.sandbox-roadmap-heading h2 {
+  margin: 0 0 8px;
+  color: #ece8f2;
+  font-size: clamp(24px, 4vw, 32px);
+  letter-spacing: -1.2px;
+}
+
+.sandbox-roadmap-heading p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.sandbox-roadmap-list {
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 10px;
+  list-style: none;
+}
+
+.sandbox-roadmap-list li {
+  padding: 13px 15px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 10px;
+  color: #c3bfce;
+  background: rgba(17, 17, 22, 0.35);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.logo-concepts {
+  margin: 0 0 76px;
+}
+
+.logo-concepts-heading {
+  margin-bottom: 22px;
+}
+
+.logo-concepts-heading .feature-label {
+  margin: 0 0 10px;
+}
+
+.logo-concepts-heading h2 {
+  margin: 0 0 8px;
+  color: #ece8f2;
+  font-size: clamp(24px, 4vw, 32px);
+  letter-spacing: -1.2px;
+}
+
+.logo-concepts-heading p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.logo-concept-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+  gap: 14px;
+}
+
+.logo-concept-card {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: linear-gradient(145deg, rgba(32, 32, 39, 0.96), rgba(25, 25, 31, 0.92));
+}
+
+.logo-concept-preview {
+  min-height: 156px;
+  padding: 22px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+
+.logo-concept-mark {
+  width: 52px;
+  height: 52px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+}
+
+.logo-concept-mark svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  fill: currentColor;
+  stroke: none;
+}
+
+.logo-concept-wordmark {
+  color: #f7f3ff;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.8px;
+  line-height: 1.5;
+}
+
+.logo-concept-copy {
+  min-height: 100px;
+  padding: 16px;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.logo-concept-number {
+  padding-top: 2px;
+  color: #777482;
+  font-size: 9px;
+  font-weight: 750;
+  letter-spacing: 0.8px;
+}
+
+.logo-concept-copy h3 {
+  margin: 0 0 6px;
+  color: #ece8f2;
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: -0.2px;
+}
+
+.logo-concept-copy p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.signal-bloom .logo-concept-preview {
+  background: radial-gradient(ellipse at 50% 50%, rgba(201, 255, 107, 0.14), transparent 68%);
+}
+
+.signal-bloom .logo-concept-mark {
+  color: #c9ff6b;
+}
+
+.signal-bloom .logo-concept-mark svg {
+  stroke: #1b2112;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+.campfire-channel .logo-concept-preview {
+  background: radial-gradient(ellipse at 50% 80%, rgba(255, 126, 87, 0.18), transparent 68%);
+}
+
+.campfire-channel .logo-concept-mark {
+  color: #ffb84d;
+}
+
+.campfire-channel .logo-concept-mark .mark-cutout {
+  fill: #ff775b;
+}
+
+.campfire-channel .logo-concept-mark .mark-detail {
+  fill: none;
+  stroke: #612c37;
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+.orbit-rooms .logo-concept-preview {
+  background: radial-gradient(ellipse at 50% 50%, rgba(74, 164, 255, 0.17), transparent 70%);
+}
+
+.orbit-rooms .logo-concept-mark {
+  color: #66d9c0;
+}
+
+.orbit-rooms .logo-concept-mark svg {
+  fill: none;
+  stroke: #66d9c0;
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.orbit-rooms .logo-concept-mark rect,
+.orbit-rooms .logo-concept-mark circle {
+  fill: #4aa4ff;
+  stroke: none;
+}
+
+.orbit-rooms .logo-concept-mark .mark-satellite {
+  fill: #e7fbff;
+}
+
+.soundwave-kite .logo-concept-preview {
+  background: radial-gradient(ellipse at 50% 50%, rgba(255, 112, 91, 0.16), transparent 68%);
+}
+
+.soundwave-kite .logo-concept-mark {
+  color: #ff705b;
+}
+
+.soundwave-kite .logo-concept-mark svg {
+  stroke: #ff705b;
+  stroke-width: 3;
+  stroke-linejoin: round;
+}
+
+.soundwave-kite .logo-concept-mark .mark-cutout {
+  fill: none;
+  stroke: #1b1920;
+  stroke-linecap: round;
+  stroke-width: 3;
+}
+
+.soundwave-kite .logo-concept-mark .mark-detail {
+  fill: none;
+  stroke: #ffd166;
+  stroke-linecap: round;
+  stroke-width: 3;
+}
+
+.pixel-portal .logo-concept-preview {
+  background: radial-gradient(ellipse at 50% 50%, rgba(174, 123, 255, 0.18), transparent 68%);
+}
+
+.pixel-portal .logo-concept-mark {
+  color: #a979ff;
+}
+
+.pixel-portal .logo-concept-mark .mark-cutout {
+  fill: none;
+  stroke: #1b1920;
+  stroke-width: 5;
+}
+
+.pixel-portal .logo-concept-mark .mark-detail {
+  fill: none;
+  stroke: #d7ff70;
+  stroke-width: 2;
+  stroke-linecap: square;
+}
+
+.open-mind .logo-concept-preview {
+  background: radial-gradient(ellipse at 50% 50%, rgba(255, 174, 139, 0.18), transparent 68%);
+}
+
+.open-mind .logo-concept-mark .mind-profile {
+  fill: #ffae8b;
+  stroke: #17171d;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+.open-mind .logo-concept-mark .mind-orbit {
+  fill: none;
+  stroke: #17171d;
+  stroke-width: 2.4;
+}
+
+.open-mind .logo-concept-mark .mind-core {
+  fill: #e6edf9;
+  stroke: #17171d;
+  stroke-width: 1.5;
+}
+
+@media (max-width: 700px) {
+  .sandbox-roadmap {
+    margin: 54px 0;
+    padding: 20px;
+  }
+
+  .sandbox-roadmap-list {
+    grid-template-columns: 1fr;
+  }
+
+  .logo-concepts {
+    margin-bottom: 58px;
+  }
+
+  .logo-concept-grid {
+    grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+    gap: 10px;
+  }
+
+  .logo-concept-preview {
+    min-height: 138px;
+    padding: 18px 12px;
+    gap: 8px;
+  }
+
+  .logo-concept-mark {
+    width: 44px;
+    height: 44px;
+  }
+
+  .logo-concept-wordmark {
+    font-size: 9px;
+  }
+
+  .logo-concept-copy {
+    min-height: 112px;
+    padding: 13px 11px;
+    gap: 8px;
+  }
+}

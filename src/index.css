@@ -41,6 +41,10 @@ a {
   flex-direction: column;
 }
 
+.sandbox-page .logo-concepts {
+  margin-top: auto;
+}
+
 .topbar {
   height: 76px;
   display: flex;
@@ -112,7 +116,18 @@ a {
   font-size: 12px;
 }
 
-.sign-out-button:hover {
+.sandbox-link {
+  padding: 7px 11px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: #d7d2df;
+  background: var(--surface);
+  font-size: 12px;
+  text-decoration: none;
+}
+
+.sign-out-button:hover,
+.sandbox-link:hover {
   border-color: #5a4a6b;
   background: var(--surface-raised);
 }
@@ -321,6 +336,10 @@ h1 span {
 
   .welcome {
     margin: 78px auto 58px;
+  }
+
+  .sandbox-page .logo-concepts {
+    margin-top: auto;
   }
 
   h1 {

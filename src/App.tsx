@@ -27,6 +27,9 @@ function App() {
           <span>disscord</span>
         </a>
         <div className="account-controls">
+          <a className="sandbox-link" href={`${import.meta.env.BASE_URL}sandbox`}>
+            Sandbox
+          </a>
           <span className="account-email">{user?.email}</span>
           <button className="sign-out-button" onClick={handleSignOut} type="button">
             Sign out
@@ -51,21 +54,6 @@ function App() {
       <CallPanel />
       <ChatPanel />
       <Soundboard />
-
-      <section className="feature-grid" aria-label="Philosophy Night features">
-        <article className="feature-card">
-          <span className="feature-icon" aria-hidden="true">▤</span>
-          <div className="feature-label">THE THREAD</div>
-          <h2>Keep the good bits.</h2>
-          <p>Persistent chat for links, images, and the occasional meme.</p>
-        </article>
-        <article className="feature-card">
-          <span className="feature-icon" aria-hidden="true">♫</span>
-          <div className="feature-label">THE BOARD</div>
-          <h2>Sound bites, on demand.</h2>
-          <p>Shared clips for perfectly timed interruptions.</p>
-        </article>
-      </section>
 
       <footer className="footer">
         <span>MADE FOR PHILOSOPHY NIGHT</span>
