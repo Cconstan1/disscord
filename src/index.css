@@ -33,6 +33,42 @@ a {
   font: inherit;
 }
 
+.panel-toggle-button {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.panel-toggle-button:focus-visible {
+  outline: 2px solid var(--purple);
+  outline-offset: -3px;
+}
+
+.panel-header-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.panel-toggle-indicator {
+  width: 24px;
+  height: 24px;
+  flex: 0 0 auto;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #aaa5b7;
+  font-size: 14px;
+  line-height: 1;
+}
+
 .page-shell {
   width: min(1120px, calc(100% - 48px));
   min-height: 100vh;
@@ -97,6 +133,87 @@ a {
   gap: 14px;
 }
 
+.profile-settings {
+  position: relative;
+}
+
+.profile-settings-trigger {
+  cursor: pointer;
+  list-style: none;
+  white-space: nowrap;
+}
+
+.profile-settings-trigger::-webkit-details-marker {
+  display: none;
+}
+
+.profile-settings[open] .profile-settings-trigger {
+  border-color: #5a4a6b;
+  background: var(--surface-raised);
+}
+
+.profile-settings-form {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 8px);
+  right: 0;
+  width: min(320px, calc(100vw - 32px));
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.4);
+  text-align: left;
+}
+
+.profile-settings-form label {
+  display: grid;
+  gap: 7px;
+  color: #d7d2df;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.profile-settings-form input {
+  width: 100%;
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  color: #eeeaf5;
+  background: #111116;
+  font: inherit;
+}
+
+.profile-settings-form input:focus-visible {
+  outline: 2px solid var(--purple);
+  outline-offset: 2px;
+}
+
+.profile-settings-description,
+.profile-settings-error,
+.profile-settings-saved {
+  margin: 9px 0 0;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.profile-settings-description {
+  color: var(--muted);
+}
+
+.profile-settings-error {
+  color: #ff9a9a;
+}
+
+.profile-settings-saved {
+  color: var(--mint);
+}
+
+.profile-settings-save {
+  width: 100%;
+  margin-top: 12px;
+}
+
 .account-email {
   max-width: 260px;
   overflow: hidden;
@@ -130,6 +247,11 @@ a {
 .sandbox-link:hover {
   border-color: #5a4a6b;
   background: var(--surface-raised);
+}
+
+.sign-out-button:disabled {
+  cursor: wait;
+  opacity: 0.65;
 }
 
 .welcome {
@@ -320,6 +442,13 @@ h1 span {
     width: min(100% - 32px, 520px);
   }
 
+  .topbar {
+    height: auto;
+    min-height: 76px;
+    flex-wrap: wrap;
+    padding: 12px 0;
+  }
+
   .topbar-note {
     font-size: 8px;
     letter-spacing: 0.8px;
@@ -327,6 +456,8 @@ h1 span {
 
   .account-controls {
     gap: 8px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
   }
 
   .account-email {

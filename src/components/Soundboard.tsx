@@ -25,9 +25,19 @@ import { SoundClipEditor } from './SoundClipEditor.tsx'
 import './Soundboard.css'
 
 const PLAYBACK_EVENT_LIFETIME_MS = 30_000
+const SOUNDBOARD_VOLUME_STORAGE_KEY = 'soundboard-volume'
 
 export function Soundboard() {
   const { user } = useAuth()
+  return <SoundboardForUser key={user?.uid ?? 'anonymous'} user={user} />
+}
+
+function SoundboardForUser({
+  user,
+}: {
+  user: ReturnType<typeof useAuth>['user']
+}) {
+  const [panelExpanded, setPanelExpanded] = useState(true)
   const [clips, setClips] = useState<SoundClip[]>([])
   const [clipUrls, setClipUrls] = useState<Record<string, string>>({})
   const [loading, setLoading] = useState(db !== null)
@@ -46,7 +56,15 @@ export function Soundboard() {
   const [uploadProgress, setUploadProgress] = useState<number | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [playingId, setPlayingId] = useState<string | null>(null)
-  const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const [volumePreference] = useState(() => loadSoundboardVolume(user?.uid))
+  const [soundboardVolume, setSoundboardVolume] = useState(volumePreference.volume)
+  const soundboardVolumeRef = useRef(soundboardVolume)
+  const soundboardVolumeStorageKey = user
+    ? `${SOUNDBOARD_VOLUME_STORAGE_KEY}:${user.uid}`
+    : null
+  const [errorMessage, setErrorMessage] = useState<string | null>(
+    volumePreference.error,
+  )
   const [editingClip, setEditingClip] = useState<SoundClip | null>(null)
   const [clientId] = useState(() => crypto.randomUUID())
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -64,7 +82,7 @@ export function Soundboard() {
     activeAudioRef.current?.pause()
     const audio = new Audio(url)
     audio.preload = 'auto'
-    audio.volume = 1
+    audio.volume = soundboardVolumeRef.current / 100
     activeAudioRef.current = audio
     activeClipIdRef.current = clip.id
     setPlayingId(clip.id)
@@ -135,18 +153,20 @@ export function Soundboard() {
         setLoading(false)
       },
     )
-    const unsubscribeEvents = subscribeToPlaybackEvents(
-      (event) => {
-        if (event.clientId === clientId) {
-          return
-        }
-        const clip = clipsRef.current.find((item) => item.id === event.soundId)
-        if (clip) {
-          playClipRef.current(clip)
-        }
-      },
-      (error) => setErrorMessage(error.message),
-    )
+    const unsubscribeEvents = user
+      ? subscribeToPlaybackEvents(
+          (event) => {
+            if (event.clientId === clientId) {
+              return
+            }
+            const clip = clipsRef.current.find((item) => item.id === event.soundId)
+            if (clip) {
+              playClipRef.current(clip)
+            }
+          },
+          (error) => setErrorMessage(error.message),
+        )
+      : () => undefined
 
     return () => {
       unsubscribeClips()
@@ -155,7 +175,35 @@ export function Soundboard() {
       activeAudioRef.current?.pause()
       mountedRef.current = false
     }
-  }, [clientId])
+  }, [clientId, user])
+
+  useEffect(() => {
+    if (!soundboardVolumeStorageKey) {
+      return
+    }
+
+    function syncSoundboardVolume(event: StorageEvent) {
+      if (event.key !== soundboardVolumeStorageKey && event.key !== null) {
+        return
+      }
+
+      try {
+        const volume = parseSoundboardVolume(
+          event.key === null ? null : event.newValue,
+        )
+        soundboardVolumeRef.current = volume
+        setSoundboardVolume(volume)
+        if (activeAudioRef.current) {
+          activeAudioRef.current.volume = volume / 100
+        }
+      } catch (error) {
+        setErrorMessage(errorMessageFrom(error, 'Could not load soundboard volume.'))
+      }
+    }
+
+    window.addEventListener('storage', syncSoundboardVolume)
+    return () => window.removeEventListener('storage', syncSoundboardVolume)
+  }, [soundboardVolumeStorageKey])
 
   useEffect(() => {
     for (const clip of clips) {
@@ -324,6 +372,23 @@ export function Soundboard() {
     }
   }
 
+  function handleSoundboardVolumeChange(volume: number) {
+    soundboardVolumeRef.current = volume
+    setSoundboardVolume(volume)
+    if (activeAudioRef.current) {
+      activeAudioRef.current.volume = volume / 100
+    }
+    if (!soundboardVolumeStorageKey) {
+      return
+    }
+
+    try {
+      window.localStorage.setItem(soundboardVolumeStorageKey, String(volume))
+    } catch (error) {
+      setErrorMessage(errorMessageFrom(error, 'Could not save soundboard volume.'))
+    }
+  }
+
   return (
     <section className="soundboard-panel" aria-label="Shared soundboard">
       <header className="soundboard-header">
@@ -331,10 +396,36 @@ export function Soundboard() {
           <div className="soundboard-eyebrow"><span className="status-dot" /> THE BOARD</div>
           <h2>Soundboard</h2>
         </div>
-        <span className="soundboard-note">Shared with the room</span>
+        <div className="panel-header-meta">
+          <span className="soundboard-note">Shared with the room</span>
+          <button
+            aria-controls="soundboard-panel-content"
+            aria-expanded={panelExpanded}
+            aria-label={panelExpanded ? 'Collapse Soundboard' : 'Expand Soundboard'}
+            className="panel-toggle-button"
+            onClick={() => setPanelExpanded((expanded) => !expanded)}
+            type="button"
+          >
+            <span className="panel-toggle-indicator" aria-hidden="true">
+              {panelExpanded ? '−' : '+'}
+            </span>
+          </button>
+        </div>
       </header>
 
-      <div className="soundboard-content">
+      <div className="soundboard-content" hidden={!panelExpanded} id="soundboard-panel-content">
+        <label className="soundboard-volume-control">
+          <span>Sound volume</span>
+          <input
+            aria-label="Soundboard playback volume"
+            max="100"
+            min="0"
+            onChange={(event) => handleSoundboardVolumeChange(Number(event.currentTarget.value))}
+            type="range"
+            value={soundboardVolume}
+          />
+          <output>{soundboardVolume}%</output>
+        </label>
         {subscriptionError && (
           <p className="soundboard-error" role="alert">
             Could not load the soundboard: {subscriptionError}
@@ -507,4 +598,30 @@ function formatBytes(bytes: number): string {
 
 function errorMessageFrom(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback
+}
+
+function loadSoundboardVolume(uid: string | undefined) {
+  if (!uid || typeof window === 'undefined') {
+    return { volume: 100, error: null }
+  }
+
+  try {
+    const savedVolume = window.localStorage.getItem(
+      `${SOUNDBOARD_VOLUME_STORAGE_KEY}:${uid}`,
+    )
+    return { volume: parseSoundboardVolume(savedVolume), error: null }
+  } catch (error) {
+    return {
+      volume: 100,
+      error: errorMessageFrom(error, 'Could not load soundboard volume.'),
+    }
+  }
+}
+
+function parseSoundboardVolume(savedVolume: string | null): number {
+  const parsedVolume = savedVolume === null ? 100 : Number(savedVolume)
+  if (!Number.isFinite(parsedVolume)) {
+    throw new Error('Saved soundboard volume has an unexpected format.')
+  }
+  return Math.min(100, Math.max(0, parsedVolume))
 }

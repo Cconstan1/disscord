@@ -1,6 +1,6 @@
 .soundboard-panel {
   width: min(860px, 100%);
-  margin: 0 auto 72px;
+  margin: 0 auto 20px;
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: 15px;
@@ -47,6 +47,27 @@
 
 .soundboard-content {
   padding: 18px 20px 20px;
+}
+
+.soundboard-volume-control {
+  margin-bottom: 16px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: #aaa5b7;
+  font-size: 11px;
+}
+
+.soundboard-volume-control input {
+  width: 140px;
+  height: 14px;
+  accent-color: var(--purple);
+}
+
+.soundboard-volume-control output {
+  min-width: 34px;
+  color: #ded9e7;
+  text-align: right;
 }
 
 .soundboard-grid {
@@ -483,7 +504,7 @@
 
 @media (max-width: 600px) {
   .soundboard-panel {
-    margin-bottom: 52px;
+    margin-bottom: 16px;
   }
 
   .soundboard-header {

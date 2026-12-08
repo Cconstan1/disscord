@@ -83,6 +83,7 @@ export async function sendChatMessage(
   text: string,
   image?: File,
   onUploadProgress?: (percent: number) => void,
+  preferredDisplayName?: string,
 ): Promise<void> {
   if (!db) {
     throw new Error('Firebase Firestore is not configured.')
@@ -100,7 +101,9 @@ export async function sendChatMessage(
     validateChatImage(image)
   }
 
-  const authorName = (user.displayName || user.email || 'Member').slice(0, 80)
+  const authorName = (
+    preferredDisplayName || user.displayName || user.email || 'Member'
+  ).slice(0, 80)
   const attachmentPath = image
     ? `chat/${user.uid}/${Date.now()}-${crypto.randomUUID()}-${sanitizeFileName(image.name)}`
     : undefined

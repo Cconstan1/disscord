@@ -164,7 +164,7 @@ export async function publishCallParticipant(
 export async function updateCallParticipant(
   uid: string,
   sessionId: string,
-  fields: Partial<Pick<CallParticipant, 'cameraOn' | 'screenSharing'>>,
+  fields: Partial<Pick<CallParticipant, 'cameraOn' | 'screenSharing' | 'displayName'>>,
 ): Promise<void> {
   if (!db) {
     throw new Error('Firebase Firestore is not configured.')

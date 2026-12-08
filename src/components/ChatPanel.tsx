@@ -21,7 +21,8 @@ import { useAuth } from '../hooks/useAuth.ts'
 import './ChatPanel.css'
 
 export function ChatPanel() {
-  const { user } = useAuth()
+  const { user, preferredDisplayName } = useAuth()
+  const [panelExpanded, setPanelExpanded] = useState(true)
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [loading, setLoading] = useState(db !== null)
   const [draft, setDraft] = useState('')
@@ -86,7 +87,13 @@ export function ChatPanel() {
     setSending(true)
     setUploadProgress(selectedImage ? 0 : null)
     try {
-      await sendChatMessage(user, draft, selectedImage ?? undefined, setUploadProgress)
+      await sendChatMessage(
+        user,
+        draft,
+        selectedImage ?? undefined,
+        setUploadProgress,
+        preferredDisplayName,
+      )
       setDraft('')
       setSelectedImage(null)
       if (fileInputRef.current) {
@@ -145,10 +152,31 @@ export function ChatPanel() {
           <div className="chat-eyebrow"><span className="status-dot" /> THE THREAD</div>
           <h2>Group chat</h2>
         </div>
-        <span className="chat-retention">History stays here</span>
+        <div className="panel-header-meta">
+          <span className="chat-retention">History stays here</span>
+          <button
+            aria-controls="chat-panel-feed chat-panel-composer"
+            aria-expanded={panelExpanded}
+            aria-label={panelExpanded ? 'Collapse Group chat' : 'Expand Group chat'}
+            className="panel-toggle-button"
+            onClick={() => setPanelExpanded((expanded) => !expanded)}
+            type="button"
+          >
+            <span className="panel-toggle-indicator" aria-hidden="true">
+              {panelExpanded ? '−' : '+'}
+            </span>
+          </button>
+        </div>
       </header>
 
-      <div className="chat-feed" aria-live="polite" aria-busy={loading} ref={feedRef}>
+      <div
+        className="chat-feed"
+        aria-live="polite"
+        aria-busy={loading}
+        hidden={!panelExpanded}
+        id="chat-panel-feed"
+        ref={feedRef}
+      >
         {loading && <p className="chat-empty">Loading the conversation…</p>}
         {!loading && !subscriptionError && messages.length === 0 && (
           <p className="chat-empty">It’s quiet in here. Start the conversation.</p>
@@ -187,7 +215,12 @@ export function ChatPanel() {
         ))}
       </div>
 
-      <form className="chat-composer" onSubmit={(event) => void handleSend(event)}>
+      <form
+        className="chat-composer"
+        hidden={!panelExpanded}
+        id="chat-panel-composer"
+        onSubmit={(event) => void handleSend(event)}
+      >
         {errorMessage && <p className="chat-error" role="alert">{errorMessage}</p>}
         {selectedImage && (
           <div className="chat-file-chip">

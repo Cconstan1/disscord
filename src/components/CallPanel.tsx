@@ -105,7 +105,7 @@ type DisplayMediaAudioOptions = DisplayMediaStreamOptions & {
 }
 
 export function CallPanel() {
-  const { user } = useAuth()
+  const { user, preferredDisplayName } = useAuth()
   const userUid = user?.uid
   const [participants, setParticipants] = useState<CallParticipant[]>([])
   const [remoteStreams, setRemoteStreams] = useState<Record<string, RemoteStreams>>({})
@@ -113,6 +113,8 @@ export function CallPanel() {
   const [screenShareVolumes, setScreenShareVolumes] = useState<Record<string, number>>({})
   const [localStream, setLocalStream] = useState<MediaStream | null>(null)
   const [localScreenStream, setLocalScreenStream] = useState<MediaStream | null>(null)
+  const [panelExpanded, setPanelExpanded] = useState(true)
+  const [callAudioContext, setCallAudioContext] = useState<AudioContext | null>(null)
   const [screenAudioVolume, setScreenAudioVolume] = useState(100)
   const [screenAudioVolumeAvailable, setScreenAudioVolumeAvailable] = useState(false)
   const [joined, setJoined] = useState(false)
@@ -152,6 +154,30 @@ export function CallPanel() {
       }
     }
   }, [])
+
+  useEffect(() => {
+    const session = sessionRef.current
+    if (!preferredDisplayName || !session?.participantCreated) {
+      return
+    }
+
+    void updateCallParticipant(
+      session.uid,
+      session.sessionId,
+      { displayName: preferredDisplayName },
+    ).catch((error: unknown) => {
+      if (!mountedRef.current) {
+        return
+      }
+
+      const detail = errorMessageFrom(error, '')
+      setErrorMessage(
+        detail
+          ? `Could not update your call display name. (${detail})`
+          : 'Could not update your call display name.',
+      )
+    })
+  }, [joined, preferredDisplayName])
 
   function showError(error: unknown, fallback: string) {
     if (mountedRef.current) {
@@ -852,6 +878,7 @@ export function CallPanel() {
         }
       }
       setLocalStream(voiceStream)
+      setCallAudioContext(microphoneContext)
       setMicMuted(false)
       setMicVolume(100)
       setMicVolumeAvailable(Boolean(microphoneGain))
@@ -863,7 +890,7 @@ export function CallPanel() {
       await publishCallParticipant(
         user,
         activeSession.sessionId,
-        user.displayName || user.email || 'Member',
+        preferredDisplayName || user.displayName || user.email || 'Member',
       )
       activeSession.participantCreated = true
       if (activeSession.closed || sessionRef.current !== activeSession) {
@@ -995,6 +1022,7 @@ export function CallPanel() {
     setRemoteStreams({})
     setLocalStream(null)
     setLocalScreenStream(null)
+    setCallAudioContext(null)
     setScreenAudioVolumeAvailable(false)
     setMicMuted(false)
     setMicVolume(100)
@@ -1433,7 +1461,7 @@ export function CallPanel() {
     }
   }
 
-  const localName = user?.displayName || user?.email || 'Member'
+  const localName = preferredDisplayName || user?.displayName || user?.email || 'Member'
   const activeShares: ScreenShare[] = []
   if (screenSharing && localScreenStream) {
     activeShares.push({
@@ -1462,12 +1490,28 @@ export function CallPanel() {
           <div className="call-eyebrow"><span className="call-status-dot" /> THE CALL</div>
           <h2>Six seats, one stage.</h2>
         </div>
-        <span className="call-count">
-          {joined ? `${participants.length + 1} / 6 in the room` : '6-person room'}
-        </span>
+        <div className="panel-header-meta">
+          <span className="call-count">
+            {joined ? `${participants.length + 1} / 6 in the room` : '6-person room'}
+            <br />
+            (unless you want more)
+          </span>
+          <button
+            aria-controls="call-panel-content"
+            aria-expanded={panelExpanded}
+            aria-label={panelExpanded ? 'Collapse The Call' : 'Expand The Call'}
+            className="panel-toggle-button"
+            onClick={() => setPanelExpanded((expanded) => !expanded)}
+            type="button"
+          >
+            <span className="panel-toggle-indicator" aria-hidden="true">
+              {panelExpanded ? '−' : '+'}
+            </span>
+          </button>
+        </div>
       </header>
 
-      <div className="call-content">
+      <div className="call-content" hidden={!panelExpanded} id="call-panel-content">
         {errorMessage && <p className="call-error" role="alert">{errorMessage}</p>}
 
         {activeShares.length > 0 && (
@@ -1546,6 +1590,7 @@ export function CallPanel() {
               .filter((participant) => participant.uid !== user?.uid)
               .map((participant) => (
                 <ParticipantTile
+                  audioContext={callAudioContext}
                   cameraOn={participant.cameraOn}
                   displayName={participant.displayName}
                   key={participant.uid}
@@ -1837,6 +1882,7 @@ export function CallPanel() {
 }
 
 function ParticipantTile({
+  audioContext,
   cameraOn,
   displayName,
   local,
@@ -1846,6 +1892,7 @@ function ParticipantTile({
   stream,
   volume = 1,
 }: {
+  audioContext?: AudioContext | null
   cameraOn: boolean
   displayName: string
   local?: boolean
@@ -1856,9 +1903,12 @@ function ParticipantTile({
   volume?: number
 }) {
   const hasVideo = cameraOn && Boolean(stream?.getVideoTracks().length)
+  const hasPlaybackControls = !local && Boolean(onVolumeChange)
 
   return (
-    <article className={`call-participant${local ? ' is-local' : ''}`}>
+    <article
+      className={`call-participant${local ? ' is-local' : ''}${hasPlaybackControls ? ' has-playback-controls' : ''}`}
+    >
       {hasVideo && stream ? (
         <MediaVideo
           className="call-participant-video"
@@ -1871,7 +1921,6 @@ function ParticipantTile({
           {displayName.trim().charAt(0).toUpperCase() || '•'}
         </div>
       )}
-      {!local && stream && <MediaAudio stream={stream} volume={volume} />}
       <div className="call-participant-info">
         <strong>{displayName}</strong>
         <span>
@@ -1885,21 +1934,252 @@ function ParticipantTile({
           <MicLevelMeter micMuted={micMuted} track={stream.getAudioTracks()[0] ?? null} />
         )}
         {!local && onVolumeChange && (
-          <label className="call-volume-control">
-            <span>Volume</span>
-            <input
-              aria-label={`Volume for ${displayName}`}
-              max="1"
-              min="0"
-              onChange={(event) => onVolumeChange(Number(event.currentTarget.value))}
-              step="0.05"
-              type="range"
-              value={volume}
-            />
-          </label>
+          <RemoteParticipantAudio
+            audioContext={audioContext ?? null}
+            displayName={displayName}
+            onVolumeChange={onVolumeChange}
+            stream={stream}
+            volume={volume}
+          />
         )}
       </div>
     </article>
+  )
+}
+
+function RemoteParticipantAudio({
+  audioContext,
+  displayName,
+  onVolumeChange,
+  stream,
+  volume,
+}: {
+  audioContext: AudioContext | null
+  displayName: string
+  onVolumeChange: (volume: number) => void
+  stream: MediaStream | null
+  volume: number
+}) {
+  const audioRef = useRef<HTMLAudioElement>(null)
+  const gainRef = useRef<GainNode | null>(null)
+  const volumeRef = useRef(volume)
+  const audioTrack = stream?.getAudioTracks()[0] ?? null
+  const [reading, setReading] = useState<{
+    track: MediaStreamTrack | null
+    context: AudioContext | null
+    level: number
+    active: boolean
+    unavailable: boolean
+  }>({ track: audioTrack, context: audioContext, level: 0, active: false, unavailable: false })
+
+  useEffect(() => {
+    volumeRef.current = volume
+    const gain = gainRef.current
+    if (gain && audioContext?.state === 'running') {
+      gain.gain.setTargetAtTime(volume, audioContext.currentTime, 0.02)
+    } else if (audioRef.current) {
+      audioRef.current.volume = Math.min(1, Math.max(0, volume))
+    }
+  }, [audioContext, volume])
+
+  useEffect(() => {
+    const audio = audioRef.current
+    if (audio) {
+      audio.srcObject = stream
+    }
+    if (!audioTrack || !audioContext || audioContext.state === 'closed') {
+      return () => {
+        if (audio) {
+          audio.srcObject = null
+        }
+      }
+    }
+
+    const inputTrack = audioTrack
+    const context = audioContext
+    let active = true
+    let animationFrame = 0
+    let lastUpdate = 0
+    let smoothedLevel = 0
+    let source: MediaStreamAudioSourceNode | null = null
+    let gain: GainNode | null = null
+    let analyser: AnalyserNode | null = null
+
+    async function startMonitor() {
+      try {
+        if (context.state === 'suspended') {
+          await context.resume()
+        }
+        if (!active || context.state !== 'running') {
+          return
+        }
+
+        source = context.createMediaStreamSource(new MediaStream([inputTrack]))
+        gain = context.createGain()
+        analyser = context.createAnalyser()
+        analyser.fftSize = 512
+        gain.gain.value = volumeRef.current
+        source.connect(analyser)
+        source.connect(gain)
+        gain.connect(context.destination)
+        if (audio) {
+          audio.muted = true
+        }
+        gainRef.current = gain
+        setReading({
+          track: inputTrack,
+          context,
+          level: 0,
+          active: true,
+          unavailable: false,
+        })
+        const samples = new Float32Array(analyser.fftSize)
+
+        const updateLevel = (timestamp: number) => {
+          if (!active || !analyser) {
+            return
+          }
+          if (timestamp - lastUpdate >= 50) {
+            lastUpdate = timestamp
+            let sumOfSquares = 0
+            analyser.getFloatTimeDomainData(samples)
+            for (const sample of samples) {
+              sumOfSquares += sample * sample
+            }
+            const rms = Math.sqrt(sumOfSquares / samples.length)
+            const decibels = rms > 0 ? 20 * Math.log10(rms) : -60
+            const targetLevel = Math.max(0, Math.min(100, ((decibels + 60) / 48) * 100))
+            smoothedLevel += (targetLevel - smoothedLevel)
+              * (targetLevel > smoothedLevel ? 0.35 : 0.18)
+            setReading({
+              track: inputTrack,
+              context,
+              level: smoothedLevel,
+              active: true,
+              unavailable: false,
+            })
+          }
+          animationFrame = requestAnimationFrame(updateLevel)
+        }
+        animationFrame = requestAnimationFrame(updateLevel)
+      } catch {
+        if (active) {
+          gainRef.current = null
+          source?.disconnect()
+          gain?.disconnect()
+          analyser?.disconnect()
+          if (audio) {
+            audio.muted = false
+          }
+          setReading({
+            track: audioTrack,
+            context: audioContext,
+            level: 0,
+            active: false,
+            unavailable: true,
+          })
+        }
+      }
+    }
+
+    void startMonitor()
+    return () => {
+      active = false
+      cancelAnimationFrame(animationFrame)
+      gainRef.current = null
+      source?.disconnect()
+      gain?.disconnect()
+      analyser?.disconnect()
+      if (audio) {
+        audio.srcObject = null
+      }
+    }
+  }, [audioContext, audioTrack, stream])
+
+  const readingMatches = reading.track === audioTrack && reading.context === audioContext
+  const graphActive = readingMatches && reading.active && !reading.unavailable && Boolean(audioTrack)
+    && audioContext?.state === 'running'
+  const usingAudioGraph = Boolean(audioTrack && audioContext?.state === 'running'
+    && !(readingMatches && reading.unavailable))
+  const fallbackAvailable = Boolean(audioTrack && !usingAudioGraph)
+  const volumeAvailable = graphActive || fallbackAvailable
+  const maxVolume = graphActive ? 2 : 1
+  const level = readingMatches ? reading.level : 0
+  const meterLabel = !audioTrack
+    ? 'Waiting'
+    : !audioContext || audioContext.state !== 'running' || reading.unavailable
+      ? 'Unavailable'
+      : !readingMatches || !reading.active
+        ? 'Waiting'
+        : level < 12
+        ? 'Quiet'
+        : level >= 85
+          ? 'Loud'
+          : 'Good'
+  const muted = volume === 0
+
+  return (
+    <>
+      {stream && (
+        <audio
+          autoPlay
+          muted={usingAudioGraph}
+          ref={audioRef}
+        />
+      )}
+      <div
+        aria-label={`${displayName} microphone level`}
+        aria-valuemax={100}
+        aria-valuemin={0}
+        aria-valuenow={Math.round(level)}
+        aria-valuetext={meterLabel}
+        className={`call-mic-meter${level >= 85 ? ' is-loud' : ''}`}
+        role="meter"
+      >
+        <span>Mic level</span>
+        <span className="call-mic-meter-track" aria-hidden="true">
+          <span style={{ width: `${level}%` }} />
+        </span>
+        <span className="call-mic-meter-label">{meterLabel}</span>
+      </div>
+      <div className="call-remote-audio-controls">
+        <label className="call-remote-volume-control">
+          <span>Playback</span>
+          <input
+            aria-label={`Playback volume for ${displayName}`}
+            disabled={!volumeAvailable}
+            max={maxVolume}
+            min="0"
+            onChange={(event) => onVolumeChange(Number(event.currentTarget.value))}
+            step="0.05"
+            type="range"
+            value={Math.min(volume, maxVolume)}
+          />
+          <output>{Math.round(Math.min(volume, maxVolume) * 100)}%</output>
+        </label>
+        <div className="call-remote-audio-buttons">
+          <button
+            aria-label={`Reset ${displayName} playback to 100%`}
+            className="call-button"
+            disabled={!volumeAvailable}
+            onClick={() => onVolumeChange(1)}
+            type="button"
+          >
+            Default
+          </button>
+          <button
+            aria-label={`${muted ? 'Unmute' : 'Mute'} ${displayName}`}
+            aria-pressed={muted}
+            className={`call-button${muted ? ' is-muted' : ''}`}
+            disabled={!volumeAvailable}
+            onClick={() => onVolumeChange(muted ? 1 : 0)}
+            type="button"
+          >
+            {muted ? 'Unmute' : 'Mute'}
+          </button>
+        </div>
+      </div>
+    </>
   )
 }
 
