@@ -22,7 +22,6 @@ export function SandboxPage() {
           <li>Camera background blur</li>
           <li>Monitor your own computer audio</li>
           <li>Noise reduction to quiet typing and other background sounds</li>
-          <li>A live volume meter and microphone level check</li>
           <li>
             Exploring a native desktop app for more audio options, with cross-platform
             development and testing ahead

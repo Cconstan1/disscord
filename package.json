@@ -13,6 +13,8 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@mediapipe/tasks-vision": "1.3.0",
+    "@sapphi-red/web-noise-suppressor": "^0.4.2",
     "emoji-picker-react": "^5.1.4",
     "firebase": "^13.4.0",
     "react": "^19.3.1",

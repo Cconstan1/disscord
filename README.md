@@ -87,6 +87,20 @@ permissions as needed. If Chrome cannot start screen audio capture, the app
 reopens the picker for a video-only share. Capture requests include Chrome hints
 to offer system audio for screen shares and selected-window audio for window
 shares; browser and operating-system support still determines availability.
+Screen sharers can adjust the outgoing screen-audio level, and each listener can
+adjust their local playback volume independently.
+Calls use browser echo cancellation and noise suppression where supported, with
+automatic gain control disabled to avoid boosting background sounds. The local
+GTCRN noise filter is on by default and has an adjustable mix slider during a
+call. Higher settings apply more filtering and can affect voice quality. Its
+WebAssembly model runs in the browser, and microphone audio is not uploaded for
+filtering.
+Camera zoom and pan, plus optional adjustable background blur, are processed
+locally in the browser. Blur uses MediaPipe segmentation; its model and
+WebAssembly runtime are downloaded from Google-hosted assets when blur is
+enabled. Camera frames are not uploaded for processing. Camera effect settings
+are saved in this browser per signed-in account. For accounts without saved
+camera settings, background blur defaults to 10 px and enabled.
 
 Storage Rules enforce per-file size and content-type limits. They cannot
 enforce a project-wide 4 GB aggregate cap. A total computed from client-written

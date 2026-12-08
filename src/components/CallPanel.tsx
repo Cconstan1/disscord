@@ -1,6 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Unsubscribe } from 'firebase/firestore'
+import type { GtcrnWorkletNode } from '@sapphi-red/web-noise-suppressor'
 import { useAuth } from '../hooks/useAuth.ts'
+import {
+  createCameraEffectsProcessor,
+  DEFAULT_BACKGROUND_BLUR,
+  DEFAULT_CAMERA_ZOOM,
+  MAX_CAMERA_ZOOM,
+  MAX_BACKGROUND_BLUR,
+  normalizeCameraEffectsSettings,
+  type CameraEffectsProcessor,
+  type CameraEffectsSettings,
+} from '../lib/backgroundBlur.ts'
 import {
   deleteCallSignal,
   getCallParticipant,
@@ -14,6 +25,7 @@ import {
   type CallParticipant,
   type CallSignal,
 } from '../lib/call.ts'
+import { createEnhancedNoiseSuppressor } from '../lib/noiseSuppression.ts'
 import './CallPanel.css'
 
 const ICE_SERVERS: RTCIceServer[] = [
@@ -28,6 +40,7 @@ const CALL_MEDIA_MIDS = {
 } as const
 const PRESENCE_HEARTBEAT_MS = 60_000
 const PRESENCE_EXPIRY_MS = 5 * 60_000
+const CAMERA_SETTINGS_STORAGE_PREFIX = 'disscord.camera-settings.v1.'
 
 type PeerConnectionRecord = {
   uid: string
@@ -48,7 +61,19 @@ type CallSession = {
   uid: string
   sessionId: string
   voiceStream: MediaStream
+  microphoneInputTrack: MediaStreamTrack
+  microphoneContext: AudioContext | null
+  microphoneGain: GainNode | null
+  microphoneDenoiser: GtcrnWorkletNode | null
+  microphoneDenoiserGain: GainNode | null
+  microphoneBypassGain: GainNode | null
+  cameraSourceTrack: MediaStreamTrack | null
+  cameraEffectsProcessor: CameraEffectsProcessor | null
+  cameraEffectsSettings: CameraEffectsSettings
   screenStream: MediaStream
+  screenAudioInputTrack: MediaStreamTrack | null
+  screenAudioSourceNode: MediaStreamAudioSourceNode | null
+  screenAudioGain: GainNode | null
   participantsUnsubscribe: Unsubscribe | null
   signalsUnsubscribe: Unsubscribe | null
   peers: Map<string, PeerConnectionRecord>
@@ -81,16 +106,32 @@ type DisplayMediaAudioOptions = DisplayMediaStreamOptions & {
 
 export function CallPanel() {
   const { user } = useAuth()
+  const userUid = user?.uid
   const [participants, setParticipants] = useState<CallParticipant[]>([])
   const [remoteStreams, setRemoteStreams] = useState<Record<string, RemoteStreams>>({})
   const [participantVolumes, setParticipantVolumes] = useState<Record<string, number>>({})
+  const [screenShareVolumes, setScreenShareVolumes] = useState<Record<string, number>>({})
   const [localStream, setLocalStream] = useState<MediaStream | null>(null)
   const [localScreenStream, setLocalScreenStream] = useState<MediaStream | null>(null)
+  const [screenAudioVolume, setScreenAudioVolume] = useState(100)
+  const [screenAudioVolumeAvailable, setScreenAudioVolumeAvailable] = useState(false)
   const [joined, setJoined] = useState(false)
   const [joining, setJoining] = useState(false)
   const [leaving, setLeaving] = useState(false)
   const [micMuted, setMicMuted] = useState(false)
+  const [micVolume, setMicVolume] = useState(100)
+  const [micVolumeAvailable, setMicVolumeAvailable] = useState(false)
+  const [noiseFilterAmount, setNoiseFilterAmount] = useState(100)
+  const [noiseSuppressionAvailable, setNoiseSuppressionAvailable] = useState(false)
+  const [micLevelVisible, setMicLevelVisible] = useState(false)
   const [cameraOn, setCameraOn] = useState(false)
+  const [backgroundBlur, setBackgroundBlur] = useState(true)
+  const [blurAmount, setBlurAmount] = useState(DEFAULT_BACKGROUND_BLUR)
+  const [zoom, setZoom] = useState(DEFAULT_CAMERA_ZOOM)
+  const [panX, setPanX] = useState(0)
+  const [panY, setPanY] = useState(0)
+  const [cameraBusy, setCameraBusy] = useState(false)
+  const [cameraSettingsOpen, setCameraSettingsOpen] = useState(false)
   const [screenSharing, setScreenSharing] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const sessionRef = useRef<CallSession | null>(null)
@@ -117,6 +158,209 @@ export function CallPanel() {
       const detail = errorMessageFrom(error, '')
       setErrorMessage(detail ? `${fallback} (${detail})` : fallback)
     }
+  }
+
+  function restoreCameraAfterEffectsFailure(session: CallSession, error: Error) {
+    showError(error, 'Camera effects stopped.')
+    const processor = session.cameraEffectsProcessor
+    const sourceTrack = session.cameraSourceTrack
+    if (
+      !processor
+      || !sourceTrack
+      || sessionRef.current !== session
+      || cameraToggleRef.current
+    ) {
+      return
+    }
+
+    cameraToggleRef.current = true
+    setCameraBusy(true)
+    void (async () => {
+      try {
+        const results = await Promise.allSettled(
+          [...session.peers.values()].map((peer) =>
+            peer.cameraTransceiver.sender.replaceTrack(sourceTrack),
+          ),
+        )
+        const failed = results.find((result) => result.status === 'rejected')
+        if (failed?.status === 'rejected') {
+          showError(failed.reason, 'Could not restore the original camera feed.')
+          return
+        }
+
+        const currentTrack = session.voiceStream.getVideoTracks()[0]
+        if (currentTrack) {
+          session.voiceStream.removeTrack(currentTrack)
+          currentTrack.stop()
+        }
+        session.voiceStream.addTrack(sourceTrack)
+        processor.stop()
+        session.cameraEffectsProcessor = null
+        session.cameraEffectsSettings = {
+          ...session.cameraEffectsSettings,
+          backgroundBlur: false,
+          zoom: DEFAULT_CAMERA_ZOOM,
+          panX: 0,
+          panY: 0,
+        }
+        persistCameraSettings(session.uid, session.cameraEffectsSettings)
+        setBackgroundBlur(false)
+        setZoom(DEFAULT_CAMERA_ZOOM)
+        setPanX(0)
+        setPanY(0)
+        setLocalStream(new MediaStream(session.voiceStream.getTracks()))
+      } finally {
+        cameraToggleRef.current = false
+        if (mountedRef.current) {
+          setCameraBusy(false)
+        }
+      }
+    })()
+  }
+
+  function setCameraSettingsState(settings: CameraEffectsSettings) {
+    setBackgroundBlur(settings.backgroundBlur)
+    setBlurAmount(settings.blurAmount)
+    setZoom(settings.zoom)
+    setPanX(settings.panX)
+    setPanY(settings.panY)
+  }
+
+  function persistCameraSettings(
+    uid: string | null | undefined,
+    settings: CameraEffectsSettings,
+  ) {
+    if (!uid) {
+      return
+    }
+    try {
+      window.localStorage.setItem(
+        `${CAMERA_SETTINGS_STORAGE_PREFIX}${uid}`,
+        JSON.stringify(settings),
+      )
+    } catch (error) {
+      showError(error, 'Could not save camera settings on this device.')
+    }
+  }
+
+  async function applyCameraSettingsToTrack(
+    session: CallSession,
+    settings: CameraEffectsSettings,
+  ): Promise<void> {
+    const sourceTrack = session.cameraSourceTrack
+    if (!sourceTrack) {
+      throw new Error('The camera track is no longer available.')
+    }
+
+    const needsProcessor = settings.backgroundBlur || settings.zoom > DEFAULT_CAMERA_ZOOM
+    const nextProcessor = needsProcessor
+      ? await createCameraEffectsProcessor(
+        sourceTrack,
+        settings,
+        (error) => restoreCameraAfterEffectsFailure(session, error),
+      )
+      : null
+    if (sessionRef.current !== session || session.closed) {
+      nextProcessor?.stop()
+      return
+    }
+
+    const previousTrack = session.voiceStream.getVideoTracks()[0]
+    const nextTrack = nextProcessor?.track ?? sourceTrack
+    const results = await Promise.allSettled(
+      [...session.peers.values()].map((peer) =>
+        peer.cameraTransceiver.sender.replaceTrack(nextTrack),
+      ),
+    )
+    const failed = results.find((result) => result.status === 'rejected')
+    if (failed?.status === 'rejected') {
+      await Promise.allSettled(
+        [...session.peers.values()].map((peer) =>
+          peer.cameraTransceiver.sender.replaceTrack(previousTrack ?? null),
+        ),
+      )
+      nextProcessor?.stop()
+      throw failed.reason
+    }
+    if (sessionRef.current !== session || session.closed) {
+      nextProcessor?.stop()
+      return
+    }
+
+    if (previousTrack) {
+      session.voiceStream.removeTrack(previousTrack)
+    }
+    session.voiceStream.addTrack(nextTrack)
+    session.cameraEffectsProcessor?.stop()
+    session.cameraEffectsProcessor = nextProcessor
+    if (previousTrack && previousTrack !== sourceTrack) {
+      previousTrack.stop()
+    }
+    session.cameraEffectsSettings = settings
+    setLocalStream(new MediaStream(session.voiceStream.getTracks()))
+  }
+
+  function updateCameraSettings(settings: CameraEffectsSettings) {
+    if (cameraToggleRef.current) {
+      return
+    }
+    const session = sessionRef.current
+    const settingsUid = session?.uid ?? userUid
+    if (!session) {
+      setCameraSettingsState(settings)
+      persistCameraSettings(settingsUid, settings)
+      return
+    }
+    if (!cameraOn) {
+      session.cameraEffectsSettings = settings
+      setCameraSettingsState(settings)
+      persistCameraSettings(settingsUid, settings)
+      return
+    }
+
+    const currentProcessor = session.cameraEffectsProcessor
+    const needsProcessor = settings.backgroundBlur || settings.zoom > DEFAULT_CAMERA_ZOOM
+    const processorModeChanged =
+      session.cameraEffectsSettings.backgroundBlur !== settings.backgroundBlur
+      || Boolean(currentProcessor) !== needsProcessor
+    if (!processorModeChanged) {
+      currentProcessor?.setSettings(settings)
+      session.cameraEffectsSettings = settings
+      setCameraSettingsState(settings)
+      persistCameraSettings(settingsUid, settings)
+      return
+    }
+
+    cameraToggleRef.current = true
+    setCameraBusy(true)
+    void (async () => {
+      try {
+        await applyCameraSettingsToTrack(session, settings)
+        if (sessionRef.current === session) {
+          setCameraSettingsState(session.cameraEffectsSettings)
+          persistCameraSettings(settingsUid, session.cameraEffectsSettings)
+        }
+      } catch (error) {
+        showError(error, 'Could not update camera effects.')
+      } finally {
+        cameraToggleRef.current = false
+        if (mountedRef.current) {
+          setCameraBusy(false)
+        }
+      }
+    })()
+  }
+
+  function changeCameraSettings(patch: Partial<CameraEffectsSettings>) {
+    const session = sessionRef.current
+    const currentSettings = session?.cameraEffectsSettings ?? {
+      backgroundBlur,
+      blurAmount,
+      zoom,
+      panX,
+      panY,
+    }
+    updateCameraSettings({ ...currentSettings, ...patch })
   }
 
   function sendSignal(
@@ -228,13 +472,17 @@ export function CallPanel() {
       streams: [session.voiceStream],
     })
     const screenVideoTransceiver = connection.addTransceiver(screenVideoTrack ?? 'video', {
-      direction: 'sendrecv',
+      direction: screenVideoTrack ? 'sendrecv' : 'recvonly',
       streams: [session.screenStream],
     })
     const screenAudioTransceiver = connection.addTransceiver(screenAudioTrack ?? 'audio', {
-      direction: 'sendrecv',
+      direction: screenAudioTrack ? 'sendrecv' : 'recvonly',
       streams: [session.screenStream],
     })
+    const remoteScreen = new MediaStream([
+      screenVideoTransceiver.receiver.track,
+      screenAudioTransceiver.receiver.track,
+    ])
     const peer: PeerConnectionRecord = {
       uid: participant.uid,
       sessionId: participant.sessionId,
@@ -244,12 +492,21 @@ export function CallPanel() {
       needsOffer: false,
       pendingCandidates: [],
       remoteMedia: new MediaStream(),
-      remoteScreen: new MediaStream(),
+      remoteScreen,
       cameraTransceiver,
       screenVideoTransceiver,
       screenAudioTransceiver,
     }
     session.peers.set(participant.uid, peer)
+    if (mountedRef.current) {
+      setRemoteStreams((current) => ({
+        ...current,
+        [participant.uid]: {
+          media: peer.remoteMedia,
+          screen: peer.remoteScreen,
+        },
+      }))
+    }
 
     connection.onicecandidate = (event) => {
       if (!event.candidate || session.closed) {
@@ -381,6 +638,15 @@ export function CallPanel() {
 
       await peer.connection.setRemoteDescription(description)
       bindPeerTransceivers(peer)
+      if (mountedRef.current) {
+        setRemoteStreams((current) => ({
+          ...current,
+          [peer.uid]: {
+            media: peer.remoteMedia,
+            screen: peer.remoteScreen,
+          },
+        }))
+      }
 
       for (const candidate of peer.pendingCandidates.splice(0)) {
         await peer.connection.addIceCandidate(candidate)
@@ -424,27 +690,137 @@ export function CallPanel() {
     setErrorMessage(null)
     setJoining(true)
     let session: CallSession | null = null
+    let microphoneStream: MediaStream | null = null
+    let microphoneInputTrack: MediaStreamTrack | null = null
+    let microphoneOutputTrack: MediaStreamTrack | null = null
+    let microphoneContext: AudioContext | null = null
+    let microphoneDenoiser: GtcrnWorkletNode | null = null
+    let microphoneDenoiserGain: GainNode | null = null
+    let microphoneBypassGain: GainNode | null = null
+    let noiseSuppressionLoadError: unknown = null
+    let cameraSettings = createDefaultCameraSettings()
     try {
-      const microphoneStream = await navigator.mediaDevices.getUserMedia({
-        audio: true,
+      try {
+        cameraSettings = loadCameraSettings(user.uid)
+      } catch (error) {
+        showError(error, 'Could not load saved camera settings.')
+      }
+      setCameraSettingsState(cameraSettings)
+
+      if (window.AudioContext) {
+        try {
+          microphoneContext = new AudioContext({ sampleRate: 48_000 })
+          if (microphoneContext.state !== 'running') {
+            await microphoneContext.resume()
+          }
+          if (microphoneContext.state !== 'running') {
+            throw new Error('The audio processing context did not start.')
+          }
+          try {
+            microphoneDenoiser = await createEnhancedNoiseSuppressor(microphoneContext)
+          } catch (error) {
+            noiseSuppressionLoadError = error
+          }
+        } catch (error) {
+          if (microphoneContext && microphoneContext.state !== 'closed') {
+            await microphoneContext.close().catch((cleanupError: unknown) => {
+              console.error('Could not close the microphone audio context.', cleanupError)
+            })
+          }
+          microphoneContext = null
+          setErrorMessage(
+            `Mic volume control is unavailable; your mic will use its default volume. (${errorMessageFrom(error, 'Audio processing could not start.')})`,
+          )
+        }
+      } else {
+        setErrorMessage(
+          'Mic volume control is unavailable in this browser; your mic will use its default volume.',
+        )
+      }
+
+      microphoneStream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          channelCount: { ideal: 1 },
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: false,
+        },
         video: false,
       })
       if (!mountedRef.current) {
         microphoneStream.getTracks().forEach((track) => track.stop())
+        microphoneDenoiser?.destroy()
+        if (microphoneContext && microphoneContext.state !== 'closed') {
+          await microphoneContext.close().catch((error: unknown) => {
+            console.error('Could not close the microphone audio context.', error)
+          })
+        }
         return
       }
-      const microphoneTrack = microphoneStream.getAudioTracks()[0]
-      if (!microphoneTrack) {
+      microphoneInputTrack = microphoneStream.getAudioTracks()[0] ?? null
+      if (!microphoneInputTrack) {
         microphoneStream.getTracks().forEach((track) => track.stop())
         throw new Error('No microphone was found. Connect a microphone and try again.')
       }
 
-      const voiceStream = new MediaStream([microphoneTrack])
+      let microphoneGain: GainNode | null = null
+      microphoneOutputTrack = microphoneInputTrack
+      if (microphoneContext) {
+        const source = microphoneContext.createMediaStreamSource(microphoneStream)
+        const destination = microphoneContext.createMediaStreamDestination()
+        microphoneGain = microphoneContext.createGain()
+        microphoneGain.gain.value = micVolume / 100
+        if (microphoneDenoiser) {
+          try {
+            microphoneDenoiserGain = microphoneContext.createGain()
+            microphoneBypassGain = microphoneContext.createGain()
+            microphoneDenoiserGain.gain.value = 1
+            microphoneBypassGain.gain.value = 0
+            source.connect(microphoneDenoiser)
+            microphoneDenoiser.connect(microphoneDenoiserGain)
+            microphoneDenoiserGain.connect(microphoneGain)
+            source.connect(microphoneBypassGain)
+            microphoneBypassGain.connect(microphoneGain)
+          } catch (error) {
+            source.disconnect()
+            microphoneDenoiser.destroy()
+            microphoneDenoiser.disconnect()
+            microphoneDenoiserGain?.disconnect()
+            microphoneBypassGain?.disconnect()
+            microphoneDenoiser = null
+            microphoneDenoiserGain = null
+            microphoneBypassGain = null
+            noiseSuppressionLoadError = error
+            source.connect(microphoneGain)
+          }
+        } else {
+          source.connect(microphoneGain)
+        }
+        microphoneGain.connect(destination)
+        microphoneOutputTrack = destination.stream.getAudioTracks()[0] ?? null
+        if (!microphoneOutputTrack) {
+          throw new Error('Could not create the microphone volume control.')
+        }
+      }
+
+      const voiceStream = new MediaStream([microphoneOutputTrack])
       const activeSession: CallSession = {
         uid: user.uid,
         sessionId: crypto.randomUUID(),
         voiceStream,
+        microphoneInputTrack,
+        microphoneContext,
+        microphoneGain,
+        microphoneDenoiser,
+        microphoneDenoiserGain,
+        microphoneBypassGain,
+        cameraSourceTrack: null,
+        cameraEffectsProcessor: null,
+        cameraEffectsSettings: cameraSettings,
         screenStream: new MediaStream(),
+        screenAudioInputTrack: null,
+        screenAudioSourceNode: null,
+        screenAudioGain: null,
         participantsUnsubscribe: null,
         signalsUnsubscribe: null,
         peers: new Map(),
@@ -459,10 +835,31 @@ export function CallPanel() {
       }
       session = activeSession
       sessionRef.current = activeSession
+      if (microphoneDenoiser) {
+        microphoneDenoiser.onprocessorerror = () => {
+          if (sessionRef.current !== activeSession) {
+            return
+          }
+          const currentTime = microphoneContext?.currentTime ?? 0
+          microphoneDenoiserGain?.gain.setTargetAtTime(0, currentTime, 0.02)
+          microphoneBypassGain?.gain.setTargetAtTime(1, currentTime, 0.02)
+          setNoiseFilterAmount(0)
+          setNoiseSuppressionAvailable(false)
+          showError(
+            new Error('The local noise suppression processor stopped.'),
+            'Enhanced noise suppression stopped; browser processing remains in use.',
+          )
+        }
+      }
       setLocalStream(voiceStream)
       setMicMuted(false)
+      setMicVolume(100)
+      setMicVolumeAvailable(Boolean(microphoneGain))
+      setNoiseFilterAmount(microphoneDenoiser ? 100 : 0)
+      setNoiseSuppressionAvailable(Boolean(microphoneDenoiser))
       setCameraOn(false)
       setScreenSharing(false)
+      setScreenAudioVolumeAvailable(false)
       await publishCallParticipant(
         user,
         activeSession.sessionId,
@@ -549,6 +946,12 @@ export function CallPanel() {
         },
         (error) => showError(error, 'Could not listen for call signaling.'),
       )
+      if (noiseSuppressionLoadError) {
+        showError(
+          noiseSuppressionLoadError,
+          'Enhanced noise suppression is unavailable; browser processing remains in use.',
+        )
+      }
       setJoined(true)
     } catch (error) {
       if (session) {
@@ -556,6 +959,20 @@ export function CallPanel() {
         await disposeSession(session).catch((cleanupError: unknown) => {
           showError(cleanupError, 'Could not clean up after the failed join.')
         })
+      } else {
+        microphoneStream?.getTracks().forEach((track) => track.stop())
+        if (microphoneOutputTrack && microphoneOutputTrack !== microphoneInputTrack) {
+          microphoneOutputTrack.stop()
+        }
+        microphoneDenoiser?.destroy()
+        microphoneDenoiser?.disconnect()
+        microphoneDenoiserGain?.disconnect()
+        microphoneBypassGain?.disconnect()
+        if (microphoneContext && microphoneContext.state !== 'closed') {
+          await microphoneContext.close().catch((cleanupError: unknown) => {
+            console.error('Could not close the microphone audio context.', cleanupError)
+          })
+        }
       }
       setErrorMessage(errorMessageFrom(error, 'Could not join the call.'))
     } finally {
@@ -578,7 +995,13 @@ export function CallPanel() {
     setRemoteStreams({})
     setLocalStream(null)
     setLocalScreenStream(null)
+    setScreenAudioVolumeAvailable(false)
     setMicMuted(false)
+    setMicVolume(100)
+    setMicVolumeAvailable(false)
+    setNoiseFilterAmount(100)
+    setNoiseSuppressionAvailable(false)
+    setMicLevelVisible(false)
     setCameraOn(false)
     setScreenSharing(false)
     setErrorMessage(reason ?? null)
@@ -593,13 +1016,52 @@ export function CallPanel() {
 
   function toggleMicrophone() {
     const session = sessionRef.current
-    const track = session?.voiceStream.getAudioTracks()[0]
-    if (!session || !track) {
+    if (!session) {
       return
     }
 
-    track.enabled = micMuted
+    session.microphoneInputTrack.enabled = micMuted
     setMicMuted(!micMuted)
+  }
+
+  function changeNoiseFilterAmount(amount: number) {
+    const session = sessionRef.current
+    if (
+      !session
+      || !session.microphoneContext
+      || !session.microphoneDenoiserGain
+      || !session.microphoneBypassGain
+      || !session.microphoneDenoiser
+    ) {
+      return
+    }
+
+    const level = Math.max(0, Math.min(100, amount))
+    const mix = level / 100
+    const denoisedLevel = Math.sin(mix * Math.PI / 2)
+    const bypassLevel = Math.cos(mix * Math.PI / 2)
+    const now = session.microphoneContext.currentTime
+    for (const [gain, value] of [
+      [session.microphoneDenoiserGain, denoisedLevel],
+      [session.microphoneBypassGain, bypassLevel],
+    ] as const) {
+      gain.gain.cancelScheduledValues(now)
+      gain.gain.setValueAtTime(gain.gain.value, now)
+      gain.gain.linearRampToValueAtTime(value, now + 0.03)
+    }
+    setNoiseFilterAmount(level)
+  }
+
+  function changeMicVolume(volume: number) {
+    setMicVolume(volume)
+    const session = sessionRef.current
+    if (session?.microphoneGain && session.microphoneContext?.state === 'running') {
+      session.microphoneGain.gain.setTargetAtTime(
+        volume / 100,
+        session.microphoneContext.currentTime,
+        0.02,
+      )
+    }
   }
 
   async function toggleCamera() {
@@ -608,6 +1070,7 @@ export function CallPanel() {
       return
     }
     cameraToggleRef.current = true
+    setCameraBusy(true)
 
     try {
       if (cameraOn) {
@@ -623,6 +1086,10 @@ export function CallPanel() {
         )
         session.voiceStream.removeTrack(currentTrack)
         currentTrack.stop()
+        session.cameraEffectsProcessor?.stop()
+        session.cameraEffectsProcessor = null
+        session.cameraSourceTrack?.stop()
+        session.cameraSourceTrack = null
         setLocalStream(new MediaStream(session.voiceStream.getTracks()))
         setCameraOn(false)
         if (sessionRef.current === session) {
@@ -641,6 +1108,7 @@ export function CallPanel() {
       }
 
       let cameraTrack: MediaStreamTrack | null = null
+      let effectsProcessor: CameraEffectsProcessor | null = null
       try {
         const cameraStream = await navigator.mediaDevices.getUserMedia({
           audio: false,
@@ -656,11 +1124,27 @@ export function CallPanel() {
           return
         }
 
-        session.voiceStream.addTrack(cameraTrack)
+        const settings = session.cameraEffectsSettings
+        if (settings.backgroundBlur || settings.zoom > DEFAULT_CAMERA_ZOOM) {
+          effectsProcessor = await createCameraEffectsProcessor(
+            cameraTrack,
+            settings,
+            (error) => restoreCameraAfterEffectsFailure(session, error),
+          )
+        }
+        if (sessionRef.current !== session) {
+          effectsProcessor?.stop()
+          cameraTrack.stop()
+          return
+        }
+        const outgoingTrack = effectsProcessor?.track ?? cameraTrack
+        session.cameraSourceTrack = cameraTrack
+        session.cameraEffectsProcessor = effectsProcessor
+        session.voiceStream.addTrack(outgoingTrack)
         const results = await Promise.allSettled(
           [...session.peers.values()].map(async (peer) => {
             peer.cameraTransceiver.direction = 'sendrecv'
-            await peer.cameraTransceiver.sender.replaceTrack(cameraTrack)
+            await peer.cameraTransceiver.sender.replaceTrack(outgoingTrack)
           }),
         )
         const failed = results.find((result) => result.status === 'rejected')
@@ -682,7 +1166,14 @@ export function CallPanel() {
               peer.cameraTransceiver.direction = 'recvonly'
             }),
           )
-          session.voiceStream.removeTrack(cameraTrack)
+          const outgoingTrack = session.voiceStream.getVideoTracks()[0]
+          if (outgoingTrack) {
+            session.voiceStream.removeTrack(outgoingTrack)
+            outgoingTrack.stop()
+          }
+          effectsProcessor?.stop()
+          session.cameraEffectsProcessor = null
+          session.cameraSourceTrack = null
           cameraTrack.stop()
           renegotiatePeers(session)
         }
@@ -694,7 +1185,22 @@ export function CallPanel() {
       }
     } finally {
       cameraToggleRef.current = false
+      if (mountedRef.current) {
+        setCameraBusy(false)
+      }
     }
+  }
+
+  function changeScreenAudioVolume(volume: number) {
+    setScreenAudioVolume(volume)
+    const session = sessionRef.current
+    const gain = session?.screenAudioGain
+    const context = session?.microphoneContext
+    if (!gain || !context) {
+      return
+    }
+
+    gain.gain.setTargetAtTime(volume / 100, context.currentTime, 0.02)
   }
 
   async function stopScreenShare(session: CallSession) {
@@ -707,16 +1213,26 @@ export function CallPanel() {
     const errors: string[] = []
     try {
       const results = await Promise.allSettled(
-        [...session.peers.values()].flatMap((peer) => [
-          peer.screenVideoTransceiver.sender.replaceTrack(null),
-          peer.screenAudioTransceiver.sender.replaceTrack(null),
-        ]),
+        [...session.peers.values()].flatMap((peer) => {
+          peer.screenVideoTransceiver.direction = 'recvonly'
+          peer.screenAudioTransceiver.direction = 'recvonly'
+          return [
+            peer.screenVideoTransceiver.sender.replaceTrack(null),
+            peer.screenAudioTransceiver.sender.replaceTrack(null),
+          ]
+        }),
       )
       for (const result of results) {
         if (result.status === 'rejected') {
           errors.push(errorMessageFrom(result.reason, 'Could not detach a shared media track.'))
         }
       }
+      session.screenAudioSourceNode?.disconnect()
+      session.screenAudioGain?.disconnect()
+      session.screenAudioInputTrack?.stop()
+      session.screenAudioSourceNode = null
+      session.screenAudioGain = null
+      session.screenAudioInputTrack = null
       tracks.forEach((track) => {
         session.screenStream.removeTrack(track)
         track.stop()
@@ -724,6 +1240,7 @@ export function CallPanel() {
       if (sessionRef.current === session) {
         setLocalScreenStream(null)
         setScreenSharing(false)
+        setScreenAudioVolumeAvailable(false)
         try {
           await updateCallParticipant(
             session.uid,
@@ -804,15 +1321,51 @@ export function CallPanel() {
           throw new Error('No screen video was selected.')
         }
 
-        session.screenStream.addTrack(videoTrack)
+        let outgoingAudioTrack = audioTrack
         if (audioTrack) {
-          session.screenStream.addTrack(audioTrack)
+          session.screenAudioInputTrack = audioTrack
+          const context = session.microphoneContext
+          if (context) {
+            const sourceNode = context.createMediaStreamSource(
+              new MediaStream([audioTrack]),
+            )
+            let gain: GainNode | null = null
+            try {
+              const gainNode = context.createGain()
+              gain = gainNode
+              const destination = context.createMediaStreamDestination()
+              gain.gain.value = screenAudioVolume / 100
+              sourceNode.connect(gainNode)
+              gainNode.connect(destination)
+              outgoingAudioTrack = destination.stream.getAudioTracks()[0] ?? null
+              if (!outgoingAudioTrack) {
+                throw new Error('Could not create the shared audio volume control.')
+              }
+              session.screenAudioSourceNode = sourceNode
+              session.screenAudioGain = gainNode
+            } catch (error) {
+              sourceNode.disconnect()
+              gain?.disconnect()
+              throw error
+            }
+          }
+        }
+
+        session.screenStream.addTrack(videoTrack)
+        if (outgoingAudioTrack) {
+          session.screenStream.addTrack(outgoingAudioTrack)
         }
         const results = await Promise.allSettled(
-          [...session.peers.values()].flatMap((peer) => [
-            peer.screenVideoTransceiver.sender.replaceTrack(videoTrack),
-            peer.screenAudioTransceiver.sender.replaceTrack(audioTrack ?? null),
-          ]),
+          [...session.peers.values()].flatMap((peer) => {
+            peer.screenVideoTransceiver.direction = 'sendrecv'
+            peer.screenAudioTransceiver.direction = outgoingAudioTrack
+              ? 'sendrecv'
+              : 'recvonly'
+            return [
+              peer.screenVideoTransceiver.sender.replaceTrack(videoTrack),
+              peer.screenAudioTransceiver.sender.replaceTrack(outgoingAudioTrack),
+            ]
+          }),
         )
         const failed = results.find((result) => result.status === 'rejected')
         if (failed?.status === 'rejected') {
@@ -825,9 +1378,12 @@ export function CallPanel() {
 
         setLocalScreenStream(session.screenStream)
         setScreenSharing(true)
+        setScreenAudioVolumeAvailable(Boolean(audioTrack && session.screenAudioGain))
         renegotiatePeers(session)
         setErrorMessage(audioTrack
-          ? null
+          ? session.screenAudioGain
+            ? null
+            : 'Screen sharing is on, but outgoing screen-audio volume control is unavailable.'
           : audioCaptureFailed
             ? 'Screen sharing is on without system audio because Chrome could not start audio capture.'
             : 'Screen sharing is on, but this browser or selected source did not provide system audio.')
@@ -839,17 +1395,31 @@ export function CallPanel() {
       } catch (error) {
         if (capturedStream) {
           await Promise.allSettled(
-            [...session.peers.values()].flatMap((peer) => [
-              peer.screenVideoTransceiver.sender.replaceTrack(null),
-              peer.screenAudioTransceiver.sender.replaceTrack(null),
-            ]),
+            [...session.peers.values()].flatMap((peer) => {
+              peer.screenVideoTransceiver.direction = 'recvonly'
+              peer.screenAudioTransceiver.direction = 'recvonly'
+              return [
+                peer.screenVideoTransceiver.sender.replaceTrack(null),
+                peer.screenAudioTransceiver.sender.replaceTrack(null),
+              ]
+            }),
           )
-          capturedStream.getTracks().forEach((track) => {
+          session.screenAudioSourceNode?.disconnect()
+          session.screenAudioGain?.disconnect()
+          session.screenAudioInputTrack?.stop()
+          session.screenAudioSourceNode = null
+          session.screenAudioGain = null
+          session.screenAudioInputTrack = null
+          session.screenStream.getTracks().forEach((track) => {
             session.screenStream.removeTrack(track)
+            track.stop()
+          })
+          capturedStream.getTracks().forEach((track) => {
             track.stop()
           })
           if (sessionRef.current === session) {
             renegotiatePeers(session)
+            setScreenAudioVolumeAvailable(false)
           }
         }
         if (sessionRef.current === session) {
@@ -910,10 +1480,52 @@ export function CallPanel() {
                   muted
                   stream={share.stream}
                 />
-                {!share.local && <MediaAudio stream={share.stream} />}
+                {!share.local && (
+                  <MediaAudio
+                    stream={share.stream}
+                    volume={screenShareVolumes[share.uid] ?? 1}
+                  />
+                )}
                 <div className="call-stage-caption">
                   <span>{share.name} is sharing a screen</span>
-                  {share.stream.getAudioTracks().length > 0 && <span>System audio</span>}
+                  <SystemAudioIndicator stream={share.stream} />
+                  {share.local && screenAudioVolumeAvailable ? (
+                    <label className="call-volume-control call-stage-volume-control">
+                      <span>Shared audio</span>
+                      <input
+                        aria-label="Outgoing screen audio volume"
+                        max="100"
+                        min="0"
+                        onChange={(event) =>
+                          changeScreenAudioVolume(Number(event.currentTarget.value))
+                        }
+                        type="range"
+                        value={screenAudioVolume}
+                      />
+                      <output>{screenAudioVolume}%</output>
+                    </label>
+                  ) : !share.local ? (
+                    <label className="call-volume-control call-stage-volume-control">
+                      <span>Playback</span>
+                      <input
+                        aria-label={`Playback volume for ${share.name}'s screen audio`}
+                        max="100"
+                        min="0"
+                        onChange={(event) => {
+                          const volume = Number(event.currentTarget.value) / 100
+                          setScreenShareVolumes((current) => ({
+                            ...current,
+                            [share.uid]: volume,
+                          }))
+                        }}
+                        type="range"
+                        value={Math.round((screenShareVolumes[share.uid] ?? 1) * 100)}
+                      />
+                      <output>
+                        {Math.round((screenShareVolumes[share.uid] ?? 1) * 100)}%
+                      </output>
+                    </label>
+                  ) : null}
                 </div>
               </article>
             ))}
@@ -926,6 +1538,7 @@ export function CallPanel() {
               cameraOn={cameraOn}
               displayName={`${localName} (you)`}
               local
+              micLevelVisible={micLevelVisible}
               micMuted={micMuted}
               stream={localStream}
             />
@@ -962,50 +1575,260 @@ export function CallPanel() {
             </button>
           ) : (
             <>
-              <button
-                aria-pressed={!micMuted}
-                className={`call-button${micMuted ? ' is-muted' : ''}`}
-                onClick={toggleMicrophone}
-                type="button"
-              >
-                {micMuted ? 'Unmute mic' : 'Mute mic'}
-              </button>
-              <button
-                aria-pressed={cameraOn}
-                className="call-button"
-                onClick={() => void toggleCamera()}
-                type="button"
-              >
-                {cameraOn ? 'Turn camera off' : 'Turn camera on'}
-              </button>
-              <button
-                aria-pressed={screenSharing}
-                className={`call-button${screenSharing ? ' is-active' : ''}`}
-                onClick={() => void toggleScreenShare()}
-                type="button"
-              >
-                {screenSharing ? 'Stop sharing' : 'Share screen'}
-              </button>
-              <button
-                className="call-button call-leave"
-                disabled={leaving}
-                onClick={() => void handleLeave()}
-                type="button"
-              >
-                {leaving ? 'Leaving…' : 'Leave call'}
-              </button>
+              <div className="call-control-section" role="group" aria-labelledby="call-mic-title">
+                <h3 className="call-control-title" id="call-mic-title">Mic</h3>
+                <div className="call-control-actions">
+                  <button
+                    aria-pressed={!micMuted}
+                    className={`call-button${micMuted ? ' is-muted' : ''}`}
+                    onClick={toggleMicrophone}
+                    type="button"
+                  >
+                    {micMuted ? 'Unmute mic' : 'Mute mic'}
+                  </button>
+                  <div className="call-noise-filter-row">
+                    <label className="call-noise-filter-control">
+                      <span>Background noise reduction</span>
+                      <input
+                        aria-describedby="call-noise-filter-help"
+                        aria-label="Background noise reduction"
+                        disabled={!noiseSuppressionAvailable}
+                        max="100"
+                        min="0"
+                        onChange={(event) =>
+                          changeNoiseFilterAmount(Number(event.currentTarget.value))}
+                        step="1"
+                        type="range"
+                        value={noiseFilterAmount}
+                      />
+                      <output>
+                        {!noiseSuppressionAvailable
+                          ? 'Unavailable'
+                          : noiseFilterAmount === 0
+                            ? 'Off'
+                            : noiseFilterAmount === 100
+                              ? 'Full'
+                              : `${noiseFilterAmount}%`}
+                      </output>
+                    </label>
+                    <button
+                      aria-label="Set background noise reduction to Full, the default"
+                      className="call-button"
+                      disabled={!noiseSuppressionAvailable || noiseFilterAmount === 100}
+                      onClick={() => changeNoiseFilterAmount(100)}
+                      type="button"
+                    >
+                      Default
+                    </button>
+                  </div>
+                  <p className="call-control-hint" id="call-noise-filter-help">
+                    Higher settings apply more local filtering and may make speech less natural. Your browser may also filter the microphone.
+                  </p>
+                  <button
+                    aria-pressed={micLevelVisible}
+                    className={`call-button${micLevelVisible ? ' is-active' : ''}`}
+                    onClick={() => setMicLevelVisible((visible) => !visible)}
+                    type="button"
+                  >
+                    {micLevelVisible ? 'Hide mic level' : 'Show mic level'}
+                  </button>
+                  <div className="call-mic-volume-row">
+                    <label className="call-mic-volume-control">
+                      <span>Your mic volume</span>
+                      <input
+                        aria-label="Outgoing microphone volume"
+                        disabled={!micVolumeAvailable}
+                        max="200"
+                        min="0"
+                        onChange={(event) => changeMicVolume(Number(event.currentTarget.value))}
+                        step="5"
+                        type="range"
+                        value={micVolume}
+                      />
+                      <output>
+                        {micVolumeAvailable ? `${micVolume}%` : 'Unavailable'}
+                      </output>
+                    </label>
+                    <button
+                      aria-label="Reset microphone volume to 100%"
+                      className="call-button call-volume-reset"
+                      disabled={!micVolumeAvailable}
+                      onClick={() => changeMicVolume(100)}
+                      type="button"
+                    >
+                      Default
+                    </button>
+                  </div>
+                </div>
+              </div>
+              <div className="call-control-section" role="group" aria-labelledby="call-camera-title">
+                <h3 className="call-control-title" id="call-camera-title">Camera</h3>
+                <div className="call-control-actions">
+                  <button
+                    aria-pressed={cameraOn}
+                    className="call-button"
+                    disabled={cameraBusy}
+                    onClick={() => void toggleCamera()}
+                    type="button"
+                  >
+                    {cameraOn ? 'Turn camera off' : 'Turn camera on'}
+                  </button>
+                  <button
+                    aria-controls="call-camera-settings"
+                    aria-expanded={cameraSettingsOpen}
+                    className={`call-button${cameraSettingsOpen ? ' is-active' : ''}`}
+                    onClick={() => setCameraSettingsOpen((open) => !open)}
+                    type="button"
+                  >
+                    {cameraSettingsOpen ? 'Hide camera settings' : 'Camera settings'}
+                  </button>
+                  <div
+                    className="call-camera-settings"
+                    hidden={!cameraSettingsOpen}
+                    id="call-camera-settings"
+                  >
+                    <button
+                      aria-pressed={backgroundBlur}
+                      className={`call-button${backgroundBlur ? ' is-active' : ''}`}
+                      disabled={cameraBusy}
+                      onClick={() => changeCameraSettings({ backgroundBlur: !backgroundBlur })}
+                      type="button"
+                    >
+                      {backgroundBlur ? 'Background blur on' : 'Blur background'}
+                    </button>
+                    {backgroundBlur && (
+                      <label className="call-blur-control">
+                        <span>Blur strength</span>
+                        <input
+                          aria-label="Background blur strength"
+                          disabled={cameraBusy}
+                          max={MAX_BACKGROUND_BLUR}
+                          min="0"
+                          onChange={(event) => {
+                            const amount = Number(event.currentTarget.value)
+                            changeCameraSettings({ blurAmount: amount })
+                          }}
+                          step="1"
+                          type="range"
+                          value={blurAmount}
+                        />
+                        <output>{blurAmount}px</output>
+                      </label>
+                    )}
+                    {cameraOn && (
+                      <>
+                        <div className="call-camera-zoom">
+                          <label className="call-camera-control">
+                            <span>Camera zoom</span>
+                            <input
+                              aria-label="Camera zoom"
+                              disabled={cameraBusy}
+                              max={MAX_CAMERA_ZOOM}
+                              min={DEFAULT_CAMERA_ZOOM}
+                              onChange={(event) => {
+                                changeCameraSettings({ zoom: Number(event.currentTarget.value) })
+                              }}
+                              step="0.1"
+                              type="range"
+                              value={zoom}
+                            />
+                            <output>{zoom.toFixed(1)}x</output>
+                          </label>
+                          <button
+                            className="call-button"
+                            disabled={cameraBusy || zoom === DEFAULT_CAMERA_ZOOM}
+                            onClick={() => changeCameraSettings({ zoom: DEFAULT_CAMERA_ZOOM })}
+                            type="button"
+                          >
+                            Default
+                          </button>
+                        </div>
+                        {zoom > DEFAULT_CAMERA_ZOOM && (
+                          <div className="call-camera-pan">
+                            <label className="call-camera-control">
+                              <span>Pan horizontally</span>
+                              <input
+                                aria-label="Camera horizontal pan"
+                                disabled={cameraBusy}
+                                max="100"
+                                min="-100"
+                                onChange={(event) => {
+                                  changeCameraSettings({ panX: Number(event.currentTarget.value) / 100 })
+                                }}
+                                step="1"
+                                type="range"
+                                value={Math.round(panX * 100)}
+                              />
+                              <output>{Math.round(panX * 100)}%</output>
+                            </label>
+                            <label className="call-camera-control">
+                              <span>Pan vertically</span>
+                              <input
+                                aria-label="Camera vertical pan"
+                                disabled={cameraBusy}
+                                max="100"
+                                min="-100"
+                                onChange={(event) => {
+                                  changeCameraSettings({ panY: Number(event.currentTarget.value) / 100 })
+                                }}
+                                step="1"
+                                type="range"
+                                value={Math.round(panY * 100)}
+                              />
+                              <output>{Math.round(panY * 100)}%</output>
+                            </label>
+                            <button
+                              className="call-button"
+                              disabled={cameraBusy || (panX === 0 && panY === 0)}
+                              onClick={() => changeCameraSettings({ panX: 0, panY: 0 })}
+                              type="button"
+                            >
+                              Center pan
+                            </button>
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+              <div className="call-control-section call-share-section" role="group" aria-labelledby="call-share-title">
+                <h3 className="call-control-title" id="call-share-title">Share screen</h3>
+                <div className="call-control-actions">
+                  <button
+                    aria-pressed={screenSharing}
+                    className={`call-button${screenSharing ? ' is-active' : ''}`}
+                    onClick={() => void toggleScreenShare()}
+                    type="button"
+                  >
+                    {screenSharing ? 'Stop sharing' : 'Share screen'}
+                  </button>
+                </div>
+              </div>
+              <div className="call-leave-row">
+                <button
+                  className="call-button call-leave"
+                  disabled={leaving}
+                  onClick={() => void handleLeave()}
+                  type="button"
+                >
+                  {leaving ? 'Leaving…' : 'Leave call'}
+                </button>
+              </div>
             </>
           )}
         </div>
 
         {!joined && (
           <p className="call-note">
-            Join with your microphone. Camera starts off; screen-audio availability depends on your browser and source.
+            Background noise reduction is on by default when supported and can be adjusted during the call.
           </p>
         )}
         {joined && (
           <p className="call-note">
-            Direct peer-to-peer mesh using public STUN only. Some networks block direct connections; no TURN relay is configured.
+            Background noise reduction is {noiseSuppressionAvailable
+              ? noiseFilterAmount === 0 ? 'off' : `${noiseFilterAmount}%`
+              : 'unavailable; browser processing is used instead'}. Browser noise suppression may also be active. Direct peer-to-peer mesh uses public STUN only; some networks block direct connections, and no TURN relay is configured.
           </p>
         )}
       </div>
@@ -1017,6 +1840,7 @@ function ParticipantTile({
   cameraOn,
   displayName,
   local,
+  micLevelVisible = false,
   micMuted,
   onVolumeChange,
   stream,
@@ -1025,6 +1849,7 @@ function ParticipantTile({
   cameraOn: boolean
   displayName: string
   local?: boolean
+  micLevelVisible?: boolean
   micMuted: boolean
   onVolumeChange?: (volume: number) => void
   stream: MediaStream | null
@@ -1056,6 +1881,9 @@ function ParticipantTile({
               ? hasVideo ? 'Camera on' : 'Waiting for video'
               : 'Voice'}
         </span>
+        {local && micLevelVisible && stream && (
+          <MicLevelMeter micMuted={micMuted} track={stream.getAudioTracks()[0] ?? null} />
+        )}
         {!local && onVolumeChange && (
           <label className="call-volume-control">
             <span>Volume</span>
@@ -1072,6 +1900,121 @@ function ParticipantTile({
         )}
       </div>
     </article>
+  )
+}
+
+function MicLevelMeter({
+  micMuted,
+  track,
+}: {
+  micMuted: boolean
+  track: MediaStreamTrack | null
+}) {
+  const [reading, setReading] = useState<{
+    track: MediaStreamTrack | null
+    level: number
+    unavailable: boolean
+  }>({ track, level: 0, unavailable: false })
+
+  useEffect(() => {
+    if (!track || !window.AudioContext) {
+      return
+    }
+
+    const audioTrack = track
+    let active = true
+    let animationFrame = 0
+    let lastUpdate = 0
+    let smoothedLevel = 0
+    let audioContext: AudioContext | null = null
+
+    async function startMeter() {
+      try {
+        audioContext = new AudioContext()
+        const analyser = audioContext.createAnalyser()
+        analyser.fftSize = 512
+        audioContext.createMediaStreamSource(new MediaStream([audioTrack])).connect(analyser)
+        if (audioContext.state === 'suspended') {
+          await audioContext.resume()
+        }
+        if (!active) {
+          return
+        }
+
+        const samples = new Float32Array(analyser.fftSize)
+        const updateLevel = (timestamp: number) => {
+          if (!active) {
+            return
+          }
+          if (timestamp - lastUpdate >= 50) {
+            lastUpdate = timestamp
+            let sumOfSquares = 0
+            analyser.getFloatTimeDomainData(samples)
+            for (const sample of samples) {
+              sumOfSquares += sample * sample
+            }
+            const rms = Math.sqrt(sumOfSquares / samples.length)
+            const decibels = rms > 0 ? 20 * Math.log10(rms) : -60
+            const targetLevel = audioTrack.enabled
+              ? Math.max(0, Math.min(100, ((decibels + 60) / 48) * 100))
+              : 0
+            smoothedLevel += (targetLevel - smoothedLevel)
+              * (targetLevel > smoothedLevel ? 0.35 : 0.18)
+            setReading({ track: audioTrack, level: smoothedLevel, unavailable: false })
+          }
+          animationFrame = requestAnimationFrame(updateLevel)
+        }
+        animationFrame = requestAnimationFrame(updateLevel)
+      } catch {
+        if (active) {
+          setReading({ track: audioTrack, level: 0, unavailable: true })
+        }
+      }
+    }
+
+    void startMeter()
+    return () => {
+      active = false
+      cancelAnimationFrame(animationFrame)
+      if (audioContext && audioContext.state !== 'closed') {
+        void audioContext.close().catch((error: unknown) => {
+          console.error('Could not close the microphone level meter.', error)
+        })
+      }
+    }
+  }, [track])
+
+  const level = reading.track === track ? reading.level : 0
+  const unavailable = !track
+    || !window.AudioContext
+    || (reading.track === track && reading.unavailable)
+  const label = unavailable
+    ? 'Unavailable'
+    : micMuted || !track?.enabled
+      ? 'Mic muted'
+      : level < 12
+        ? 'Speak to test'
+        : level >= 85
+          ? 'Loud'
+          : 'Good'
+  const displayedLevel = micMuted || !track?.enabled ? 0 : Math.round(level)
+
+  return (
+    <div
+      aria-label="Microphone level"
+      aria-valuemax={100}
+      aria-valuemin={0}
+      aria-valuenow={displayedLevel}
+      aria-valuetext={label}
+      className={`call-mic-meter${displayedLevel >= 85 ? ' is-loud' : ''}`}
+      role="meter"
+    >
+      <span>Mic level</span>
+      <span className="call-mic-meter-track" aria-hidden="true">
+        <span style={{ width: `${displayedLevel}%` }} />
+      </span>
+      <span className="call-mic-meter-label">{label}</span>
+    </div>
   )
 }
 
@@ -1140,6 +2083,33 @@ function MediaAudio({
   return <audio autoPlay ref={audioRef} />
 }
 
+function SystemAudioIndicator({ stream }: { stream: MediaStream }) {
+  const [active, setActive] = useState(false)
+
+  useEffect(() => {
+    const tracks = stream.getAudioTracks()
+    const updateActive = () => {
+      setActive(tracks.some((track) => track.readyState === 'live' && !track.muted))
+    }
+
+    tracks.forEach((track) => {
+      track.addEventListener('unmute', updateActive)
+      track.addEventListener('mute', updateActive)
+      track.addEventListener('ended', updateActive)
+    })
+    updateActive()
+    return () => {
+      tracks.forEach((track) => {
+        track.removeEventListener('unmute', updateActive)
+        track.removeEventListener('mute', updateActive)
+        track.removeEventListener('ended', updateActive)
+      })
+    }
+  }, [stream])
+
+  return active ? <span>System audio</span> : null
+}
+
 function closePeer(peer: PeerConnectionRecord) {
   peer.connection.onicecandidate = null
   peer.connection.onnegotiationneeded = null
@@ -1177,6 +2147,10 @@ function bindPeerTransceivers(peer: PeerConnectionRecord): void {
     ?? peer.screenVideoTransceiver
   peer.screenAudioTransceiver = byMid.get(CALL_MEDIA_MIDS.screenAudio)
     ?? peer.screenAudioTransceiver
+  peer.remoteScreen = new MediaStream([
+    peer.screenVideoTransceiver.receiver.track,
+    peer.screenAudioTransceiver.receiver.track,
+  ])
 }
 
 async function disposeSession(session: CallSession): Promise<void> {
@@ -1200,26 +2174,91 @@ async function disposeSession(session: CallSession): Promise<void> {
   ]) {
     track.stop()
   }
+  session.screenAudioInputTrack?.stop()
+  session.screenAudioSourceNode?.disconnect()
+  session.screenAudioGain?.disconnect()
+  session.screenAudioInputTrack = null
+  session.screenAudioSourceNode = null
+  session.screenAudioGain = null
+  session.microphoneInputTrack.stop()
+  session.microphoneDenoiser?.destroy()
+  session.microphoneDenoiser?.disconnect()
+  session.microphoneDenoiserGain?.disconnect()
+  session.microphoneBypassGain?.disconnect()
+  session.microphoneDenoiser = null
+  session.microphoneDenoiserGain = null
+  session.microphoneBypassGain = null
+  session.cameraEffectsProcessor?.stop()
+  session.cameraSourceTrack?.stop()
+  session.cameraEffectsProcessor = null
+  session.cameraSourceTrack = null
+  const cleanupErrors: string[] = []
+  if (session.microphoneContext && session.microphoneContext.state !== 'closed') {
+    try {
+      await session.microphoneContext.close()
+    } catch (error) {
+      cleanupErrors.push(
+        errorMessageFrom(error, 'Could not close the microphone audio context.'),
+      )
+    }
+  }
   await session.signalQueue
   await session.presenceHeartbeat
   await Promise.allSettled([...session.pendingWrites])
 
   if (session.participantCreated) {
-    const errors: string[] = []
     try {
       await removeCallParticipant(session.uid, session.sessionId)
     } catch (error) {
-      errors.push(errorMessageFrom(error, 'Could not remove the call participant.'))
+      cleanupErrors.push(errorMessageFrom(error, 'Could not remove the call participant.'))
     }
     try {
       await removeCallSignals(session.uid, session.sessionId)
     } catch (error) {
-      errors.push(errorMessageFrom(error, 'Could not remove call signaling data.'))
-    }
-    if (errors.length > 0) {
-      throw new Error(errors.join(' '))
+      cleanupErrors.push(errorMessageFrom(error, 'Could not remove call signaling data.'))
     }
   }
+  if (cleanupErrors.length > 0) {
+    throw new Error(cleanupErrors.join(' '))
+  }
+}
+
+function createDefaultCameraSettings(): CameraEffectsSettings {
+  return {
+    backgroundBlur: true,
+    blurAmount: DEFAULT_BACKGROUND_BLUR,
+    zoom: DEFAULT_CAMERA_ZOOM,
+    panX: 0,
+    panY: 0,
+  }
+}
+
+function loadCameraSettings(uid: string): CameraEffectsSettings {
+  const serialized = window.localStorage.getItem(`${CAMERA_SETTINGS_STORAGE_PREFIX}${uid}`)
+  if (serialized === null) {
+    return createDefaultCameraSettings()
+  }
+
+  const parsed: unknown = JSON.parse(serialized)
+  if (!isCameraEffectsSettings(parsed)) {
+    throw new Error('Saved camera settings have an unexpected format.')
+  }
+  return normalizeCameraEffectsSettings(parsed)
+}
+
+function isCameraEffectsSettings(value: unknown): value is CameraEffectsSettings {
+  return typeof value === 'object'
+    && value !== null
+    && 'backgroundBlur' in value
+    && typeof value.backgroundBlur === 'boolean'
+    && 'blurAmount' in value
+    && typeof value.blurAmount === 'number'
+    && 'zoom' in value
+    && typeof value.zoom === 'number'
+    && 'panX' in value
+    && typeof value.panX === 'number'
+    && 'panY' in value
+    && typeof value.panY === 'number'
 }
 
 function isParticipantActive(participant: CallParticipant, now = Date.now()): boolean {

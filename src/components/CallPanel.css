@@ -149,6 +149,41 @@
   accent-color: var(--purple);
 }
 
+.call-mic-meter {
+  width: 100%;
+  display: grid;
+  grid-template-columns: auto minmax(30px, 1fr) auto;
+  align-items: center;
+  gap: 7px;
+  color: #aaa5b7;
+  font-size: 8px;
+}
+
+.call-mic-meter-track {
+  height: 5px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(224, 218, 234, 0.2);
+}
+
+.call-mic-meter-track > span {
+  height: 100%;
+  display: block;
+  border-radius: inherit;
+  background: var(--mint);
+  transition: width 80ms linear;
+}
+
+.call-mic-meter.is-loud .call-mic-meter-track > span {
+  background: #ff9a9a;
+}
+
+.call-mic-meter-label {
+  min-width: 46px;
+  color: #ded9e7;
+  text-align: right;
+}
+
 .call-stage-grid {
   margin-bottom: 10px;
   display: grid;
@@ -183,15 +218,167 @@
   font-size: 10px;
 }
 
-.call-stage-caption > span:last-child {
+.call-stage-volume-control {
+  flex-basis: 100%;
+  width: 100%;
+  color: #ded9e7;
+  font-size: 9px;
+}
+
+.call-stage-volume-control input {
+  flex: 1;
+  width: auto;
+  min-width: 70px;
+}
+
+.call-stage-volume-control output {
+  min-width: 30px;
+  text-align: right;
+}
+
+.call-stage-caption > span:nth-child(2) {
   color: var(--mint);
 }
 
 .call-controls {
   margin-top: 15px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 10px;
+}
+
+.call-control-section {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid #393641;
+  border-radius: 10px;
+  background: rgba(32, 32, 39, 0.55);
+}
+
+.call-control-title {
+  margin: 0 0 10px;
+  color: #aaa5b7;
+  font-size: 10px;
+  font-weight: 750;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+
+.call-control-actions {
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.call-share-section {
+  grid-column: 1 / -1;
+}
+
+.call-controls > .call-leave-row {
+  grid-column: 1 / -1;
+  display: flex;
+}
+
+.call-leave-row > .call-leave {
+  flex: 0 0 auto;
+}
+
+.call-camera-settings {
+  flex: 1 1 100%;
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+.call-camera-settings[hidden] {
+  display: none;
+}
+
+.call-camera-zoom,
+.call-mic-volume-row,
+.call-noise-filter-row {
+  flex: 1 1 100%;
+  min-width: 0;
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.call-blur-control,
+.call-camera-control,
+.call-mic-volume-control,
+.call-noise-filter-control {
+  flex: 1 1 100%;
+  min-height: 36px;
+  padding: 0 11px;
+  border: 1px solid #494450;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #aaa5b7;
+  background: #25232c;
+  font-size: 10px;
+  font-weight: 650;
+}
+
+.call-blur-control input,
+.call-camera-control input,
+.call-mic-volume-control input,
+.call-noise-filter-control input {
+  flex: 1;
+  min-width: 90px;
+  accent-color: var(--purple);
+}
+
+.call-blur-control output,
+.call-camera-control output,
+.call-mic-volume-control output,
+.call-noise-filter-control output {
+  min-width: 30px;
+  color: #ded9e7;
+  text-align: right;
+}
+
+.call-control-hint {
+  flex: 1 1 100%;
+  margin: 0;
+  color: #858190;
+  font-size: 9px;
+  line-height: 1.45;
+}
+
+.call-mic-volume-row .call-mic-volume-control {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.call-noise-filter-row .call-noise-filter-control {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.call-noise-filter-row > .call-button {
+  flex: 0 0 auto;
+}
+
+.call-camera-zoom .call-camera-control {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.call-camera-pan {
+  flex: 1 1 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.call-camera-pan .call-camera-control {
+  flex: 1 1 240px;
 }
 
 .call-button {
@@ -212,14 +399,25 @@
 }
 
 .call-button:disabled {
-  cursor: wait;
+  cursor: not-allowed;
   opacity: 0.55;
+}
+
+.call-volume-reset:disabled {
+  cursor: not-allowed;
 }
 
 .call-join {
   border-color: var(--purple);
   color: #21172d;
   background: var(--purple);
+}
+
+.call-controls > .call-join {
+  width: min(180px, 100%);
+  min-height: 52px;
+  justify-self: start;
+  font-size: 12px;
 }
 
 .call-join:hover:not(:disabled) {
@@ -293,6 +491,7 @@
   }
 
   .call-controls {
+    grid-template-columns: minmax(0, 1fr);
     gap: 7px;
   }
 
